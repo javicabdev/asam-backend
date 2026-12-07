@@ -38,6 +38,8 @@ wastes a review if you don't know it.
   - golangci-lint v2.5.0 failed `typecheck`; v2.14.0 works.
   govulncheck reads code through x/tools too: v1.8.0 pins x/tools v0.50.0, so
   it is ready for 1.27.
+  The 1.27 bump (go1.27.4) shipped with gqlgen v0.17.98, gosec v2.30.0 and
+  golangci-lint v2.14.0 (all on x/tools v0.52.0): treat those as the floor.
 - **In the Dockerfile the digest wins over the tag.** Changing only the tag
   leaves the build silently using the old image. Update both, and resolve the
   digest from the multi-arch index (not a single platform).
