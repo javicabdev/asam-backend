@@ -18,7 +18,7 @@ permissions:
   actions: read
 
 env:
-  GO_VERSION: '1.26.9'
+  GO_VERSION: '1.27.4'
   POSTGRES_USER: postgres
   POSTGRES_PASSWORD: postgres
   POSTGRES_DB: asam_test
@@ -46,7 +46,7 @@ jobs:
           go mod verify
 
       - name: Generate GraphQL code
-        run: go run github.com/99designs/gqlgen@v0.17.95 generate
+        run: go run github.com/99designs/gqlgen@v0.17.98 generate
 
       - name: Upload workspace artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
@@ -133,7 +133,7 @@ jobs:
           cache: true
 
       - name: Install gosec
-        run: go install github.com/securego/gosec/v2/cmd/gosec@v2.28.0
+        run: go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 
       - name: Run gosec security scanner (full scan, non-blocking)
         run: |
