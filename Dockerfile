@@ -1,5 +1,5 @@
 # Etapa 1: Construcción
-FROM golang:1.26.9-alpine@sha256:3082400e369fa24d5fc60bca20edab3f6d604e0c5a690ec66b295eff4dd87ade AS builder
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 
 # Dejar constancia en el log del compilador con el que se construye la imagen
 RUN go version
@@ -27,7 +27,7 @@ COPY . .
 # Verificar si los archivos generados ya existen
 RUN if [ ! -f "internal/adapters/gql/generated/generated.go" ]; then \
         echo "=== Archivos generados no encontrados, ejecutando gqlgen ===" && \
-        go install github.com/99designs/gqlgen@v0.17.95 && \
+        go install github.com/99designs/gqlgen@v0.17.98 && \
         mkdir -p internal/adapters/gql/generated internal/adapters/gql/model && \
         gqlgen generate; \
     else \
@@ -46,7 +46,7 @@ RUN go build -ldflags "-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT}
 # Stable Alpine, not edge (the development branch): 3.24 ships postgresql17-client
 # (17.11), which pg_dump needs to back up the PostgreSQL 17 server. If a future
 # Alpine drops postgresql17, the CI Docker Build fails on the apk add below.
-FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # Argumentos para metadatos
 ARG VERSION=unknown
