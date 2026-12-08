@@ -22,7 +22,10 @@ La aplicación ASAM está casi terminada y lista para producción. La funcionali
 #### RF1: Generación de Cuotas por Año
 - **Actor**: Usuario administrador
 - **Descripción**: El usuario debe poder generar cuotas anuales para un año específico
-- **Años permitidos**: Año presente o pasado (nunca futuro)
+- **Año permitido**: uno solo, calculado por el backend (`AllowedFeeGenerationYear`, expuesto en la query `annualFeeGenerationOptions`):
+  - sin cuotas: el año actual;
+  - si no: el año siguiente a la última cuota, con tope en el año actual (o en el siguiente durante diciembre, para preparar las cuotas antes de que empiece el año);
+  - con el tope alcanzado se devuelve el último año, que así se puede volver a lanzar para corregir importes o completar socios.
 - **Socios afectados**: Solo socios ACTIVOS en la fecha de generación
 - **Comportamiento**:
   - Un socio puede tener **múltiples cuotas pendientes** de diferentes años
@@ -33,17 +36,17 @@ La aplicación ASAM está casi terminada y lista para producción. La funcionali
 - **Monto familiar**: Monto base + extra familiar
 - **Fecha de vencimiento**: Siempre 31 de diciembre del año
 - **Idempotencia**: No se pueden generar cuotas duplicadas para el mismo año
+- **Corrección de importes**: relanzar el año permitido con otros importes actualiza la cuota y sus pagos pendientes, solo mientras ese año no tenga ningún pago cobrado. Con cobros, los importes quedan bloqueados (error de validación) y la corrección es manual.
 
 #### RF3: Validaciones
-- ✅ No generar para años futuros
-- ✅ No generar cuotas duplicadas (año + socio)
+- ✅ Solo el año permitido (ver RF1)
+- ✅ No cambiar importes de un año con pagos cobrados
+- ✅ No generar cuotas duplicadas (socio + cuota, en cualquier estado y con cualquier fecha de pago)
 - ✅ No generar para socios inactivos
 - ✅ Validar que la configuración de cuota anual exista
 
 #### RF4: Datos Históricos
-- El usuario debe poder generar cuotas de años pasados
-- Útil para migración desde Excel
-- Ejemplo: Generar cuotas de 2020, 2021, 2022, 2023, 2024
+- Ya no aplica: la migración desde Excel está hecha y desde diciembre de 2026 no se pueden generar años anteriores al último existente, para evitar errores de año que no tienen rollback desde la app.
 
 ---
 
@@ -136,7 +139,7 @@ La aplicación ASAM está casi terminada y lista para producción. La funcionali
 ### 2. Idempotencia
 
 **Comportamiento**:
-- Si ya existe un pago para (MemberID + Year), **no se crea duplicado**
+- Si ya existe un pago para (MemberID + MembershipFeeID), en cualquier estado y con cualquier fecha de pago, **no se crea duplicado**
 - La operación devuelve cuántos pagos se crearon vs cuántos ya existían
 
 ### 3. Estado de Pagos Generados
@@ -209,10 +212,17 @@ if member.MembershipType == "familiar" {
 - Segunda ejecución: "0 pagos generados, 50 ya existían"
 - No se crean duplicados ✅
 
-### Caso 4: Validación - Año Futuro
-**Escenario**: Usuario intenta generar cuotas de 2026
+### Caso 4: Validación - Año no permitido
+**Escenario**: En junio de 2026, con la cuota 2026 creada, se intenta generar 2025 o 2027
 
-**Resultado**: ❌ Error "No se pueden generar cuotas de años futuros"
+**Resultado**: ❌ Error "Solo se pueden generar las cuotas del año 2026"
+
+### Caso 5: Corrección de importes
+**Escenario**: En diciembre de 2026 se genera 2027 con 30 € + 25 € por error
+
+**Resultado**:
+- Si nadie ha pagado 2027: relanzar 2027 con 30 € + 20 € actualiza la cuota y todos los pendientes ✅
+- Si ya hay algún cobro de 2027: ❌ Error "Ya hay pagos cobrados de 2027: sus importes no se pueden cambiar"
 
 ---
 

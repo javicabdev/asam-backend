@@ -16,6 +16,10 @@ type PaymentRepository interface {
 	FindByMember(ctx context.Context, memberID uint, from, to time.Time) ([]models.Payment, error)
 	FindByFamily(ctx context.Context, familyID uint, from, to time.Time) ([]models.Payment, error)
 	HasInitialPayment(ctx context.Context, memberID *uint, familyID *uint) (bool, error)
+	// FindByMemberAndFee returns every payment of a member linked to a fee, in any status
+	FindByMemberAndFee(ctx context.Context, memberID, feeID uint) ([]models.Payment, error)
+	// CountByFeeAndStatus counts the payments of a fee in the given status
+	CountByFeeAndStatus(ctx context.Context, feeID uint, status models.PaymentStatus) (int64, error)
 	FindAll(ctx context.Context, filters *PaymentRepositoryFilters) ([]models.Payment, error)
 	CountAll(ctx context.Context, filters *PaymentRepositoryFilters) (int64, error)
 

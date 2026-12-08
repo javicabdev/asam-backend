@@ -13,6 +13,12 @@ import (
 	"github.com/javicabdev/asam-backend/pkg/metrics"
 )
 
+// Amounts proposed for the very first annual fee (2026 values).
+const (
+	DefaultBaseFeeAmount  = 30.0
+	DefaultFamilyFeeExtra = 20.0
+)
+
 type paymentService struct {
 	paymentRepo       output.PaymentRepository
 	membershipFeeRepo output.MembershipFeeRepository
@@ -425,6 +431,10 @@ func (s *paymentService) GenerateAnnualFees(ctx context.Context, req *input.Gene
 		return nil, err
 	}
 
+	if err := s.checkGenerationAllowed(ctx, req); err != nil {
+		return nil, err
+	}
+
 	// 1. Crear o actualizar MembershipFee
 	fee, err := s.ensureMembershipFee(ctx, req)
 	if err != nil {
@@ -460,26 +470,9 @@ func (s *paymentService) GenerateAnnualFees(ctx context.Context, req *input.Gene
 	return response, nil
 }
 
-// validateGenerateAnnualFeesRequest valida el request de generación
+// validateGenerateAnnualFeesRequest checks the amounts of the request.
+// Year rules depend on stored fees and are checked in checkGenerationAllowed.
 func (s *paymentService) validateGenerateAnnualFeesRequest(req *input.GenerateAnnualFeesRequest) error {
-	currentYear := time.Now().Year()
-
-	if req.Year > currentYear {
-		return errors.Validation(
-			"No se pueden generar cuotas para años futuros",
-			"year",
-			"debe ser menor o igual al año actual",
-		)
-	}
-
-	if req.Year < 2000 {
-		return errors.Validation(
-			"Año inválido",
-			"year",
-			"debe ser mayor o igual a 2000",
-		)
-	}
-
 	if req.BaseFeeAmount <= 0 {
 		return errors.Validation(
 			"El monto base debe ser positivo",
@@ -497,6 +490,150 @@ func (s *paymentService) validateGenerateAnnualFeesRequest(req *input.GenerateAn
 	}
 
 	return nil
+}
+
+// AllowedFeeGenerationYear returns the only year whose annual fees may be
+// generated (or corrected) at the given moment.
+//
+//   - No fee yet: the current year.
+//   - Otherwise: the year after the latest fee, capped at the current year,
+//     or at the next year during December so fees can be prepared before
+//     the year starts. While the cap is reached, the latest year is returned,
+//     which is how its amounts get corrected or missing payments completed.
+func AllowedFeeGenerationYear(latestYear *int, now time.Time) int {
+	currentYear := now.Year()
+	if latestYear == nil {
+		return currentYear
+	}
+
+	maxYear := currentYear
+	if now.Month() == time.December {
+		maxYear = currentYear + 1
+	}
+
+	return min(*latestYear+1, maxYear)
+}
+
+// latestFee returns the fee with the highest year, or nil when none exists.
+func (s *paymentService) latestFee(ctx context.Context) (*models.MembershipFee, error) {
+	fees, _, err := s.membershipFeeRepo.FindAll(ctx, 0, 0)
+	if err != nil {
+		return nil, errors.DB(err, "error obteniendo cuotas anuales")
+	}
+
+	var latest *models.MembershipFee
+	for i := range fees {
+		if latest == nil || fees[i].Year > latest.Year {
+			latest = &fees[i]
+		}
+	}
+
+	return latest, nil
+}
+
+// allowedYear resolves AllowedFeeGenerationYear against the stored fees.
+func (s *paymentService) allowedYear(ctx context.Context) (int, error) {
+	latest, err := s.latestFee(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	var latestYear *int
+	if latest != nil {
+		latestYear = &latest.Year
+	}
+
+	return AllowedFeeGenerationYear(latestYear, time.Now()), nil
+}
+
+// amountsLocked reports whether the fee already has collected payments,
+// which freezes its amounts.
+func (s *paymentService) amountsLocked(ctx context.Context, fee *models.MembershipFee) (bool, error) {
+	if fee == nil {
+		return false, nil
+	}
+
+	paid, err := s.paymentRepo.CountByFeeAndStatus(ctx, fee.ID, models.PaymentStatusPaid)
+	if err != nil {
+		return false, errors.DB(err, "error contando pagos cobrados")
+	}
+
+	return paid > 0, nil
+}
+
+// checkGenerationAllowed enforces the year rule and the amounts lock.
+func (s *paymentService) checkGenerationAllowed(ctx context.Context, req *input.GenerateAnnualFeesRequest) error {
+	year, err := s.allowedYear(ctx)
+	if err != nil {
+		return err
+	}
+
+	if req.Year != year {
+		return errors.Validation(
+			fmt.Sprintf("Solo se pueden generar las cuotas del año %d", year),
+			"year",
+			fmt.Sprintf("debe ser %d", year),
+		)
+	}
+
+	existing, err := s.membershipFeeRepo.FindByYear(ctx, req.Year)
+	if err != nil {
+		return errors.DB(err, "error verificando cuota existente")
+	}
+
+	if existing == nil ||
+		(existing.BaseFeeAmount == req.BaseFeeAmount && existing.FamilyFeeExtra == req.FamilyFeeExtra) {
+		return nil
+	}
+
+	locked, err := s.amountsLocked(ctx, existing)
+	if err != nil {
+		return err
+	}
+
+	if locked {
+		return errors.Validation(
+			fmt.Sprintf("Ya hay pagos cobrados de %d: sus importes no se pueden cambiar", req.Year),
+			"baseFeeAmount",
+			"amounts_locked",
+		)
+	}
+
+	return nil
+}
+
+// GetAnnualFeeGenerationOptions describes what the generation dialog may do now.
+func (s *paymentService) GetAnnualFeeGenerationOptions(ctx context.Context) (*input.AnnualFeeGenerationOptions, error) {
+	latest, err := s.latestFee(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var latestYear *int
+	if latest != nil {
+		latestYear = &latest.Year
+	}
+	year := AllowedFeeGenerationYear(latestYear, time.Now())
+
+	opts := &input.AnnualFeeGenerationOptions{
+		Year:           year,
+		BaseFeeAmount:  DefaultBaseFeeAmount,
+		FamilyFeeExtra: DefaultFamilyFeeExtra,
+	}
+
+	if latest != nil {
+		opts.BaseFeeAmount = latest.BaseFeeAmount
+		opts.FamilyFeeExtra = latest.FamilyFeeExtra
+	}
+
+	if latest != nil && latest.Year == year {
+		opts.FeeExists = true
+		if opts.AmountsLocked, err = s.amountsLocked(ctx, latest); err != nil {
+			return nil, err
+		}
+	}
+
+	return opts, nil
 }
 
 // ensureMembershipFee crea o actualiza la cuota de membresía para el año
@@ -548,34 +685,32 @@ func (s *paymentService) generatePaymentForMember(ctx context.Context, member *m
 		return detail
 	}
 
-	// Verificar si ya existe un pago para este socio y año
-	// Buscamos pagos del año completo
-	yearStart := time.Date(fee.Year, 1, 1, 0, 0, 0, 0, time.UTC)
-	yearEnd := time.Date(fee.Year, 12, 31, 23, 59, 59, 0, time.UTC)
-
-	existingPayments, err := s.paymentRepo.FindByMember(ctx, member.ID, yearStart, yearEnd)
+	// Any payment linked to this fee counts, whatever its status or payment
+	// date (a fee can be paid the following year).
+	existingPayments, err := s.paymentRepo.FindByMemberAndFee(ctx, member.ID, fee.ID)
 	if err != nil {
 		detail.Error = "error verificando pagos existentes: " + err.Error()
 		return detail
 	}
 
-	// Verificar si ya existe un pago asociado a esta cuota
-	for _, payment := range existingPayments {
-		if payment.MembershipFeeID != nil && *payment.MembershipFeeID == fee.ID {
-			detail.WasCreated = false
+	if len(existingPayments) > 0 {
+		detail.WasCreated = false
 
-			// Si el pago está PENDIENTE y el monto cambió, actualizarlo
-			if payment.Status == models.PaymentStatusPending && payment.Amount != detail.Amount {
-				payment.Amount = detail.Amount
-				payment.Notes = "Cuota anual actualizada automáticamente"
-				if err := s.paymentRepo.Update(ctx, &payment); err != nil {
-					detail.Error = "error actualizando monto de pago pendiente: " + err.Error()
-					return detail
-				}
+		// Pending payments follow the (possibly corrected) fee amount
+		for i := range existingPayments {
+			payment := &existingPayments[i]
+			if payment.Status != models.PaymentStatusPending || payment.Amount == detail.Amount {
+				continue
 			}
-
-			return detail
+			payment.Amount = detail.Amount
+			payment.Notes = "Cuota anual actualizada automáticamente"
+			if err := s.paymentRepo.Update(ctx, payment); err != nil {
+				detail.Error = "error actualizando monto de pago pendiente: " + err.Error()
+				return detail
+			}
 		}
+
+		return detail
 	}
 
 	// Crear pago pendiente

@@ -12,6 +12,14 @@ import (
 	"github.com/javicabdev/asam-backend/internal/domain/models"
 )
 
+type AnnualFeeGenerationOptions struct {
+	Year           int     `json:"year"`
+	FeeExists      bool    `json:"fee_exists"`
+	AmountsLocked  bool    `json:"amounts_locked"`
+	BaseFeeAmount  float64 `json:"base_fee_amount"`
+	FamilyFeeExtra float64 `json:"family_fee_extra"`
+}
+
 type AuthResponse struct {
 	User         *models.User `json:"user"`
 	AccessToken  string       `json:"accessToken"`

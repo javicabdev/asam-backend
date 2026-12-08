@@ -32,6 +32,8 @@ type PaymentService interface {
 
 	// GenerateAnnualFees genera cuotas anuales para todos los socios activos
 	GenerateAnnualFees(ctx context.Context, req *GenerateAnnualFeesRequest) (*GenerateAnnualFeesResponse, error)
+	// GetAnnualFeeGenerationOptions returns the only year that can be generated now and its amounts
+	GetAnnualFeeGenerationOptions(ctx context.Context) (*AnnualFeeGenerationOptions, error)
 	GetMembershipFee(ctx context.Context, year, month int) (*models.MembershipFee, error)
 	ListMembershipFees(ctx context.Context, page, pageSize int) ([]*models.MembershipFee, int, error)
 	UpdateFeeAmount(ctx context.Context, feeID uint, newAmount float64) error
@@ -95,4 +97,13 @@ type GenerateAnnualFeesResponse struct {
 	TotalMembers        int
 	TotalExpectedAmount float64
 	Details             []PaymentGenerationDetail
+}
+
+// AnnualFeeGenerationOptions describes what the fee generation dialog may do now
+type AnnualFeeGenerationOptions struct {
+	Year           int     // Only year accepted by GenerateAnnualFees
+	FeeExists      bool    // The year already has a fee: a run corrects or completes it
+	AmountsLocked  bool    // The year has collected payments: its amounts can't change
+	BaseFeeAmount  float64 // Proposed base amount (existing or latest fee, else default)
+	FamilyFeeExtra float64 // Proposed family extra
 }

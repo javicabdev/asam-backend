@@ -46,6 +46,14 @@ type DirectiveRoot struct {
 }
 
 type ComplexityRoot struct {
+	AnnualFeeGenerationOptions struct {
+		AmountsLocked  func(childComplexity int) int
+		BaseFeeAmount  func(childComplexity int) int
+		FamilyFeeExtra func(childComplexity int) int
+		FeeExists      func(childComplexity int) int
+		Year           func(childComplexity int) int
+	}
+
 	AuthResponse struct {
 		AccessToken  func(childComplexity int) int
 		ExpiresAt    func(childComplexity int) int
@@ -339,39 +347,40 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		CashFlowBalance          func(childComplexity int) int
-		CashFlowStats            func(childComplexity int, startDate time.Time, endDate time.Time) int
-		CheckDocumentValidity    func(childComplexity int, documentNumber string) int
-		CheckMemberNumberExists  func(childComplexity int, memberNumber string) int
-		GetBalance               func(childComplexity int) int
-		GetCashFlow              func(childComplexity int, id string) int
-		GetCurrentUser           func(childComplexity int) int
-		GetDashboardStats        func(childComplexity int) int
-		GetDelinquentReport      func(childComplexity int, input *model.DelinquentReportInput) int
-		GetFamily                func(childComplexity int, id string) int
-		GetFamilyByOriginMember  func(childComplexity int, memberID string) int
-		GetFamilyMembers         func(childComplexity int, familyID string) int
-		GetFamilyPayments        func(childComplexity int, familyID string) int
-		GetMember                func(childComplexity int, id string) int
-		GetMemberPayments        func(childComplexity int, memberID string) int
-		GetMembershipFee         func(childComplexity int, year int) int
-		GetNextMemberNumber      func(childComplexity int, isFamily bool) int
-		GetPayment               func(childComplexity int, id string) int
-		GetPaymentStatus         func(childComplexity int, id string) int
-		GetPendingFees           func(childComplexity int) int
-		GetRecentActivity        func(childComplexity int, limit *int) int
-		GetTransactions          func(childComplexity int, filter *model.TransactionFilter) int
-		GetUser                  func(childComplexity int, id string) int
-		Health                   func(childComplexity int) int
-		ListAnnualFees           func(childComplexity int) int
-		ListFamilies             func(childComplexity int, filter *model.FamilyFilter) int
-		ListMembers              func(childComplexity int, filter *model.MemberFilter) int
-		ListMembershipFees       func(childComplexity int, page *int, pageSize *int) int
-		ListPayments             func(childComplexity int, filter *model.PaymentFilter) int
-		ListUsers                func(childComplexity int, page *int, pageSize *int) int
-		Ping                     func(childComplexity int) int
-		SearchMembers            func(childComplexity int, criteria string) int
-		SearchMembersWithoutUser func(childComplexity int, criteria string) int
+		AnnualFeeGenerationOptions func(childComplexity int) int
+		CashFlowBalance            func(childComplexity int) int
+		CashFlowStats              func(childComplexity int, startDate time.Time, endDate time.Time) int
+		CheckDocumentValidity      func(childComplexity int, documentNumber string) int
+		CheckMemberNumberExists    func(childComplexity int, memberNumber string) int
+		GetBalance                 func(childComplexity int) int
+		GetCashFlow                func(childComplexity int, id string) int
+		GetCurrentUser             func(childComplexity int) int
+		GetDashboardStats          func(childComplexity int) int
+		GetDelinquentReport        func(childComplexity int, input *model.DelinquentReportInput) int
+		GetFamily                  func(childComplexity int, id string) int
+		GetFamilyByOriginMember    func(childComplexity int, memberID string) int
+		GetFamilyMembers           func(childComplexity int, familyID string) int
+		GetFamilyPayments          func(childComplexity int, familyID string) int
+		GetMember                  func(childComplexity int, id string) int
+		GetMemberPayments          func(childComplexity int, memberID string) int
+		GetMembershipFee           func(childComplexity int, year int) int
+		GetNextMemberNumber        func(childComplexity int, isFamily bool) int
+		GetPayment                 func(childComplexity int, id string) int
+		GetPaymentStatus           func(childComplexity int, id string) int
+		GetPendingFees             func(childComplexity int) int
+		GetRecentActivity          func(childComplexity int, limit *int) int
+		GetTransactions            func(childComplexity int, filter *model.TransactionFilter) int
+		GetUser                    func(childComplexity int, id string) int
+		Health                     func(childComplexity int) int
+		ListAnnualFees             func(childComplexity int) int
+		ListFamilies               func(childComplexity int, filter *model.FamilyFilter) int
+		ListMembers                func(childComplexity int, filter *model.MemberFilter) int
+		ListMembershipFees         func(childComplexity int, page *int, pageSize *int) int
+		ListPayments               func(childComplexity int, filter *model.PaymentFilter) int
+		ListUsers                  func(childComplexity int, page *int, pageSize *int) int
+		Ping                       func(childComplexity int) int
+		SearchMembers              func(childComplexity int, criteria string) int
+		SearchMembersWithoutUser   func(childComplexity int, criteria string) int
 	}
 
 	RecentActivity struct {
@@ -531,6 +540,7 @@ type QueryResolver interface {
 	ListMembershipFees(ctx context.Context, page *int, pageSize *int) ([]*models.MembershipFee, error)
 	ListAnnualFees(ctx context.Context) ([]*models.MembershipFee, error)
 	GetPendingFees(ctx context.Context) ([]*models.MembershipFee, error)
+	AnnualFeeGenerationOptions(ctx context.Context) (*model.AnnualFeeGenerationOptions, error)
 	GetCashFlow(ctx context.Context, id string) (*models.CashFlow, error)
 	CashFlowBalance(ctx context.Context) (*model.CashFlowBalance, error)
 	CashFlowStats(ctx context.Context, startDate time.Time, endDate time.Time) (*model.CashFlowStats, error)
@@ -569,6 +579,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 	ec := newExecutionContext(nil, e, nil)
 	_ = ec
 	switch typeName + "." + field {
+
+	case "AnnualFeeGenerationOptions.amounts_locked":
+		if e.ComplexityRoot.AnnualFeeGenerationOptions.AmountsLocked == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnnualFeeGenerationOptions.AmountsLocked(childComplexity), true
+	case "AnnualFeeGenerationOptions.base_fee_amount":
+		if e.ComplexityRoot.AnnualFeeGenerationOptions.BaseFeeAmount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnnualFeeGenerationOptions.BaseFeeAmount(childComplexity), true
+	case "AnnualFeeGenerationOptions.family_fee_extra":
+		if e.ComplexityRoot.AnnualFeeGenerationOptions.FamilyFeeExtra == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnnualFeeGenerationOptions.FamilyFeeExtra(childComplexity), true
+	case "AnnualFeeGenerationOptions.fee_exists":
+		if e.ComplexityRoot.AnnualFeeGenerationOptions.FeeExists == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnnualFeeGenerationOptions.FeeExists(childComplexity), true
+	case "AnnualFeeGenerationOptions.year":
+		if e.ComplexityRoot.AnnualFeeGenerationOptions.Year == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnnualFeeGenerationOptions.Year(childComplexity), true
 
 	case "AuthResponse.accessToken":
 		if e.ComplexityRoot.AuthResponse.AccessToken == nil {
@@ -2001,6 +2042,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.PendingPayment.Notes(childComplexity), true
 
+	case "Query.annualFeeGenerationOptions":
+		if e.ComplexityRoot.Query.AnnualFeeGenerationOptions == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.AnnualFeeGenerationOptions(childComplexity), true
 	case "Query.cashFlowBalance":
 		if e.ComplexityRoot.Query.CashFlowBalance == nil {
 			break
@@ -2793,6 +2840,15 @@ type MembershipFee {
     due_date: Time!
 }
 
+# What the annual fee generation dialog may do right now
+type AnnualFeeGenerationOptions {
+    year: Int!                 # Only year accepted by generateAnnualFees
+    fee_exists: Boolean!       # The year already exists: a run corrects or completes it
+    amounts_locked: Boolean!   # The year has collected payments: amounts can't change
+    base_fee_amount: Float!
+    family_fee_extra: Float!
+}
+
 type PaymentGenerationDetail {
     member_id: ID!
     member_number: String!
@@ -2964,6 +3020,7 @@ type Query {
     listMembershipFees(page: Int = 1, pageSize: Int = 100): [MembershipFee!]!
     listAnnualFees: [MembershipFee!]!  # Alias simplificado sin paginación
     getPendingFees: [MembershipFee!]!
+    annualFeeGenerationOptions: AnnualFeeGenerationOptions!  # Admin only
 
     # CashFlow Queries
     getCashFlow(id: ID!): CashFlow
@@ -3492,6 +3549,22 @@ var parsedSchema = gqlparser.MustLoadSchema(sources...)
 // childFields_* functions provide shared child field context lookups.
 // Each function is generated once per unique object type, deduplicating the
 // switch statements that were previously inlined in every fieldContext_* function.
+
+func (ec *executionContext) childFields_AnnualFeeGenerationOptions(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "year":
+		return ec.fieldContext_AnnualFeeGenerationOptions_year(ctx, field)
+	case "fee_exists":
+		return ec.fieldContext_AnnualFeeGenerationOptions_fee_exists(ctx, field)
+	case "amounts_locked":
+		return ec.fieldContext_AnnualFeeGenerationOptions_amounts_locked(ctx, field)
+	case "base_fee_amount":
+		return ec.fieldContext_AnnualFeeGenerationOptions_base_fee_amount(ctx, field)
+	case "family_fee_extra":
+		return ec.fieldContext_AnnualFeeGenerationOptions_family_fee_extra(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AnnualFeeGenerationOptions", field.Name)
+}
 
 func (ec *executionContext) childFields_AuthResponse(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
@@ -5226,6 +5299,121 @@ func (ec *executionContext) field___Type_inputFields_args(ctx context.Context, r
 // endregion ***************************** args.gotpl *****************************
 
 // region    **************************** field.gotpl *****************************
+
+func (ec *executionContext) _AnnualFeeGenerationOptions_year(ctx context.Context, field graphql.CollectedField, obj *model.AnnualFeeGenerationOptions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnnualFeeGenerationOptions_year(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Year, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnnualFeeGenerationOptions_year(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnnualFeeGenerationOptions", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AnnualFeeGenerationOptions_fee_exists(ctx context.Context, field graphql.CollectedField, obj *model.AnnualFeeGenerationOptions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnnualFeeGenerationOptions_fee_exists(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FeeExists, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnnualFeeGenerationOptions_fee_exists(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnnualFeeGenerationOptions", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _AnnualFeeGenerationOptions_amounts_locked(ctx context.Context, field graphql.CollectedField, obj *model.AnnualFeeGenerationOptions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnnualFeeGenerationOptions_amounts_locked(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.AmountsLocked, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnnualFeeGenerationOptions_amounts_locked(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnnualFeeGenerationOptions", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _AnnualFeeGenerationOptions_base_fee_amount(ctx context.Context, field graphql.CollectedField, obj *model.AnnualFeeGenerationOptions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnnualFeeGenerationOptions_base_fee_amount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BaseFeeAmount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnnualFeeGenerationOptions_base_fee_amount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnnualFeeGenerationOptions", field, false, false, "Float")
+}
+
+func (ec *executionContext) _AnnualFeeGenerationOptions_family_fee_extra(ctx context.Context, field graphql.CollectedField, obj *model.AnnualFeeGenerationOptions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnnualFeeGenerationOptions_family_fee_extra(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FamilyFeeExtra, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnnualFeeGenerationOptions_family_fee_extra(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnnualFeeGenerationOptions", field, false, false, "Float")
+}
 
 func (ec *executionContext) _AuthResponse_user(ctx context.Context, field graphql.CollectedField, obj *model.AuthResponse) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
@@ -11831,6 +12019,38 @@ func (ec *executionContext) fieldContext_Query_getPendingFees(_ context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_annualFeeGenerationOptions(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_annualFeeGenerationOptions(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().AnnualFeeGenerationOptions(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.AnnualFeeGenerationOptions) graphql.Marshaler {
+			return ec.marshalNAnnualFeeGenerationOptions2ᚖgithubᚗcomᚋjavicabdevᚋasamᚑbackendᚋinternalᚋadaptersᚋgqlᚋmodelᚐAnnualFeeGenerationOptions(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_annualFeeGenerationOptions(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AnnualFeeGenerationOptions(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_getCashFlow(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -15982,6 +16202,59 @@ func UnmarshalUpdateUserInput(ctx context.Context, raw any) (model.UpdateUserInp
 
 // region    **************************** object.gotpl ****************************
 
+var annualFeeGenerationOptionsImplementors = []string{"AnnualFeeGenerationOptions"}
+
+func (ec *executionContext) _AnnualFeeGenerationOptions(ctx context.Context, sel ast.SelectionSet, obj *model.AnnualFeeGenerationOptions) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, annualFeeGenerationOptionsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AnnualFeeGenerationOptions")
+		case "year":
+			out.Values[i] = ec._AnnualFeeGenerationOptions_year(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fee_exists":
+			out.Values[i] = ec._AnnualFeeGenerationOptions_fee_exists(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "amounts_locked":
+			out.Values[i] = ec._AnnualFeeGenerationOptions_amounts_locked(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "base_fee_amount":
+			out.Values[i] = ec._AnnualFeeGenerationOptions_base_fee_amount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "family_fee_extra":
+			out.Values[i] = ec._AnnualFeeGenerationOptions_family_fee_extra(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var authResponseImplementors = []string{"AuthResponse"}
 
 func (ec *executionContext) _AuthResponse(ctx context.Context, sel ast.SelectionSet, obj *model.AuthResponse) graphql.Marshaler {
@@ -18060,6 +18333,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_getPendingFees(ctx, field)
 				})
+		case "annualFeeGenerationOptions":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_annualFeeGenerationOptions(ctx, field)
+				})
 		case "getCashFlow":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, false,
@@ -18866,6 +19145,14 @@ func (ec *executionContext) unmarshalNActivityType2githubᚗcomᚋjavicabdevᚋa
 
 func (ec *executionContext) marshalNActivityType2githubᚗcomᚋjavicabdevᚋasamᚑbackendᚋinternalᚋadaptersᚋgqlᚋmodelᚐActivityType(ctx context.Context, sel ast.SelectionSet, v model.ActivityType) graphql.Marshaler {
 	return v
+}
+
+func (ec *executionContext) marshalNAnnualFeeGenerationOptions2ᚖgithubᚗcomᚋjavicabdevᚋasamᚑbackendᚋinternalᚋadaptersᚋgqlᚋmodelᚐAnnualFeeGenerationOptions(ctx context.Context, sel ast.SelectionSet, v *model.AnnualFeeGenerationOptions) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "AnnualFeeGenerationOptions!")
+		return graphql.Null
+	}
+	return ec._AnnualFeeGenerationOptions(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNAuthResponse2ᚖgithubᚗcomᚋjavicabdevᚋasamᚑbackendᚋinternalᚋadaptersᚋgqlᚋmodelᚐAuthResponse(ctx context.Context, sel ast.SelectionSet, v *model.AuthResponse) graphql.Marshaler {
