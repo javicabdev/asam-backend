@@ -1423,11 +1423,12 @@ func (r *queryResolver) AnnualFeeGenerationOptions(ctx context.Context) (*model.
 	}
 
 	return &model.AnnualFeeGenerationOptions{
-		Year:           opts.Year,
-		FeeExists:      opts.FeeExists,
-		AmountsLocked:  opts.AmountsLocked,
-		BaseFeeAmount:  opts.BaseFeeAmount,
-		FamilyFeeExtra: opts.FamilyFeeExtra,
+		Year:            opts.Year,
+		FeeExists:       opts.FeeExists,
+		AmountsLocked:   opts.AmountsLocked,
+		PendingPayments: int(opts.PendingCount),
+		BaseFeeAmount:   opts.BaseFeeAmount,
+		FamilyFeeExtra:  opts.FamilyFeeExtra,
 	}, nil
 }
 

@@ -47,11 +47,12 @@ type DirectiveRoot struct {
 
 type ComplexityRoot struct {
 	AnnualFeeGenerationOptions struct {
-		AmountsLocked  func(childComplexity int) int
-		BaseFeeAmount  func(childComplexity int) int
-		FamilyFeeExtra func(childComplexity int) int
-		FeeExists      func(childComplexity int) int
-		Year           func(childComplexity int) int
+		AmountsLocked   func(childComplexity int) int
+		BaseFeeAmount   func(childComplexity int) int
+		FamilyFeeExtra  func(childComplexity int) int
+		FeeExists       func(childComplexity int) int
+		PendingPayments func(childComplexity int) int
+		Year            func(childComplexity int) int
 	}
 
 	AuthResponse struct {
@@ -604,6 +605,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AnnualFeeGenerationOptions.FeeExists(childComplexity), true
+	case "AnnualFeeGenerationOptions.pending_payments":
+		if e.ComplexityRoot.AnnualFeeGenerationOptions.PendingPayments == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AnnualFeeGenerationOptions.PendingPayments(childComplexity), true
 	case "AnnualFeeGenerationOptions.year":
 		if e.ComplexityRoot.AnnualFeeGenerationOptions.Year == nil {
 			break
@@ -2845,6 +2852,7 @@ type AnnualFeeGenerationOptions {
     year: Int!                 # Only year accepted by generateAnnualFees
     fee_exists: Boolean!       # The year already exists: a run corrects or completes it
     amounts_locked: Boolean!   # The year has collected payments: amounts can't change
+    pending_payments: Int!     # Pending payments of the year, updated if amounts change
     base_fee_amount: Float!
     family_fee_extra: Float!
 }
@@ -3558,6 +3566,8 @@ func (ec *executionContext) childFields_AnnualFeeGenerationOptions(ctx context.C
 		return ec.fieldContext_AnnualFeeGenerationOptions_fee_exists(ctx, field)
 	case "amounts_locked":
 		return ec.fieldContext_AnnualFeeGenerationOptions_amounts_locked(ctx, field)
+	case "pending_payments":
+		return ec.fieldContext_AnnualFeeGenerationOptions_pending_payments(ctx, field)
 	case "base_fee_amount":
 		return ec.fieldContext_AnnualFeeGenerationOptions_base_fee_amount(ctx, field)
 	case "family_fee_extra":
@@ -5367,6 +5377,29 @@ func (ec *executionContext) _AnnualFeeGenerationOptions_amounts_locked(ctx conte
 }
 func (ec *executionContext) fieldContext_AnnualFeeGenerationOptions_amounts_locked(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AnnualFeeGenerationOptions", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _AnnualFeeGenerationOptions_pending_payments(ctx context.Context, field graphql.CollectedField, obj *model.AnnualFeeGenerationOptions) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AnnualFeeGenerationOptions_pending_payments(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PendingPayments, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AnnualFeeGenerationOptions_pending_payments(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AnnualFeeGenerationOptions", field, false, false, "Int")
 }
 
 func (ec *executionContext) _AnnualFeeGenerationOptions_base_fee_amount(ctx context.Context, field graphql.CollectedField, obj *model.AnnualFeeGenerationOptions) (ret graphql.Marshaler) {
@@ -16225,6 +16258,11 @@ func (ec *executionContext) _AnnualFeeGenerationOptions(ctx context.Context, sel
 			}
 		case "amounts_locked":
 			out.Values[i] = ec._AnnualFeeGenerationOptions_amounts_locked(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pending_payments":
+			out.Values[i] = ec._AnnualFeeGenerationOptions_pending_payments(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

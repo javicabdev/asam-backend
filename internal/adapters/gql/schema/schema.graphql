@@ -187,6 +187,7 @@ type AnnualFeeGenerationOptions {
     year: Int!                 # Only year accepted by generateAnnualFees
     fee_exists: Boolean!       # The year already exists: a run corrects or completes it
     amounts_locked: Boolean!   # The year has collected payments: amounts can't change
+    pending_payments: Int!     # Pending payments of the year, updated if amounts change
     base_fee_amount: Float!
     family_fee_extra: Float!
 }

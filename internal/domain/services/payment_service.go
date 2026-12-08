@@ -631,6 +631,9 @@ func (s *paymentService) GetAnnualFeeGenerationOptions(ctx context.Context) (*in
 		if opts.AmountsLocked, err = s.amountsLocked(ctx, latest); err != nil {
 			return nil, err
 		}
+		if opts.PendingCount, err = s.paymentRepo.CountByFeeAndStatus(ctx, latest.ID, models.PaymentStatusPending); err != nil {
+			return nil, errors.DB(err, "error contando pagos pendientes")
+		}
 	}
 
 	return opts, nil

@@ -13,11 +13,12 @@ import (
 )
 
 type AnnualFeeGenerationOptions struct {
-	Year           int     `json:"year"`
-	FeeExists      bool    `json:"fee_exists"`
-	AmountsLocked  bool    `json:"amounts_locked"`
-	BaseFeeAmount  float64 `json:"base_fee_amount"`
-	FamilyFeeExtra float64 `json:"family_fee_extra"`
+	Year            int     `json:"year"`
+	FeeExists       bool    `json:"fee_exists"`
+	AmountsLocked   bool    `json:"amounts_locked"`
+	PendingPayments int     `json:"pending_payments"`
+	BaseFeeAmount   float64 `json:"base_fee_amount"`
+	FamilyFeeExtra  float64 `json:"family_fee_extra"`
 }
 
 type AuthResponse struct {

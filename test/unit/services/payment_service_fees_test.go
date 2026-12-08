@@ -661,6 +661,8 @@ func TestGetAnnualFeeGenerationOptions(t *testing.T) {
 		}}
 		payments := &MockPaymentRepository{CreatedPayments: []*models.Payment{
 			newFeePayment(1, 1, 2, 30, models.PaymentStatusPaid, &paidAt),
+			newFeePayment(2, 2, 2, 30, models.PaymentStatusPending, nil),
+			newFeePayment(3, 3, 1, 25, models.PaymentStatusPending, nil),
 		}}
 		svc := newFeesTestService(payments, fees, &MockMemberRepository{})
 
@@ -669,7 +671,7 @@ func TestGetAnnualFeeGenerationOptions(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		want := input.AnnualFeeGenerationOptions{
-			Year: year, FeeExists: true, AmountsLocked: true, BaseFeeAmount: 30, FamilyFeeExtra: 20,
+			Year: year, FeeExists: true, AmountsLocked: true, PendingCount: 1, BaseFeeAmount: 30, FamilyFeeExtra: 20,
 		}
 		if *opts != want {
 			t.Errorf("got %+v, want %+v", *opts, want)

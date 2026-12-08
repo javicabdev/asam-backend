@@ -104,6 +104,7 @@ type AnnualFeeGenerationOptions struct {
 	Year           int     // Only year accepted by GenerateAnnualFees
 	FeeExists      bool    // The year already has a fee: a run corrects or completes it
 	AmountsLocked  bool    // The year has collected payments: its amounts can't change
+	PendingCount   int64   // Pending payments of the year, updated if its amounts change
 	BaseFeeAmount  float64 // Proposed base amount (existing or latest fee, else default)
 	FamilyFeeExtra float64 // Proposed family extra
 }
