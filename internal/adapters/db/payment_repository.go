@@ -254,6 +254,37 @@ func (r *paymentRepository) FindByFamily(ctx context.Context, familyID uint, fro
 	return payments, nil
 }
 
+// FindByMemberAndFee returns every payment of a member linked to a fee, in any status.
+func (r *paymentRepository) FindByMemberAndFee(ctx context.Context, memberID, feeID uint) ([]models.Payment, error) {
+	var payments []models.Payment
+
+	result := r.db.WithContext(ctx).
+		Where("member_id = ? AND membership_fee_id = ?", memberID, feeID).
+		Find(&payments)
+
+	if result.Error != nil {
+		return nil, appErrors.DB(result.Error, "error finding member payments for fee")
+	}
+
+	return payments, nil
+}
+
+// CountByFeeAndStatus counts the payments of a fee in the given status.
+func (r *paymentRepository) CountByFeeAndStatus(ctx context.Context, feeID uint, status models.PaymentStatus) (int64, error) {
+	var count int64
+
+	result := r.db.WithContext(ctx).
+		Model(&models.Payment{}).
+		Where("membership_fee_id = ? AND status = ?", feeID, status).
+		Count(&count)
+
+	if result.Error != nil {
+		return 0, appErrors.DB(result.Error, "error counting fee payments")
+	}
+
+	return count, nil
+}
+
 // HasPendingPayments verifica si un miembro tiene pagos pendientes
 func (r *paymentRepository) HasPendingPayments(ctx context.Context, memberID uint) (bool, error) {
 	var count int64

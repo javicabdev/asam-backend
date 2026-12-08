@@ -182,6 +182,16 @@ type MembershipFee {
     due_date: Time!
 }
 
+# What the annual fee generation dialog may do right now
+type AnnualFeeGenerationOptions {
+    year: Int!                 # Only year accepted by generateAnnualFees
+    fee_exists: Boolean!       # The year already exists: a run corrects or completes it
+    amounts_locked: Boolean!   # The year has collected payments: amounts can't change
+    pending_payments: Int!     # Pending payments of the year, updated if amounts change
+    base_fee_amount: Float!
+    family_fee_extra: Float!
+}
+
 type PaymentGenerationDetail {
     member_id: ID!
     member_number: String!
@@ -353,6 +363,7 @@ type Query {
     listMembershipFees(page: Int = 1, pageSize: Int = 100): [MembershipFee!]!
     listAnnualFees: [MembershipFee!]!  # Alias simplificado sin paginación
     getPendingFees: [MembershipFee!]!
+    annualFeeGenerationOptions: AnnualFeeGenerationOptions!  # Admin only
 
     # CashFlow Queries
     getCashFlow(id: ID!): CashFlow

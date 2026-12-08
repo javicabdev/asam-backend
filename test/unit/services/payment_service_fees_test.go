@@ -265,7 +265,7 @@ func TestGenerateAnnualFees_NegativeAmount(t *testing.T) {
 func TestGenerateAnnualFees_Idempotency(t *testing.T) {
 	// Arrange
 	ctx := context.Background()
-	currentYear := time.Now().Year()
+	currentYear := latestCorrectableYear()
 
 	member1 := &models.Member{
 		ID:               1,
@@ -480,4 +480,201 @@ func (m *MockCashFlowRepository) ListWithRunningBalance(ctx context.Context, fil
 
 func (m *MockCashFlowRepository) UpdateCashFlowAndSyncPayment(ctx context.Context, cashFlow *models.CashFlow) error {
 	return nil
+}
+
+// latestCorrectableYear is the highest year GenerateAnnualFees accepts today:
+// a fee of that year stays the allowed one, so it can be re-run.
+func latestCorrectableYear() int {
+	now := time.Now()
+	if now.Month() == time.December {
+		return now.Year() + 1
+	}
+	return now.Year()
+}
+
+func newFeesTestService(payments *MockPaymentRepository, fees *MockMembershipFeeRepository, members *MockMemberRepository) input.PaymentService {
+	return services.NewPaymentService(payments, fees, members, &MockFamilyRepository{}, &MockCashFlowRepository{}, nil)
+}
+
+func newFee(id uint, year int, base, extra float64) *models.MembershipFee {
+	fee := &models.MembershipFee{Year: year, BaseFeeAmount: base, FamilyFeeExtra: extra}
+	fee.ID = id
+	return fee
+}
+
+func newFeePayment(id, memberID, feeID uint, amount float64, status models.PaymentStatus, paidAt *time.Time) *models.Payment {
+	payment := &models.Payment{
+		MemberID:        memberID,
+		Amount:          amount,
+		Status:          status,
+		MembershipFeeID: &feeID,
+		PaymentDate:     paidAt,
+	}
+	payment.ID = id
+	return payment
+}
+
+func assertValidationError(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("expected a validation error, got nil")
+	}
+	appErr, ok := appErrors.AsAppError(err)
+	if !ok || appErr.Code != appErrors.ErrValidationFailed {
+		t.Fatalf("expected validation error, got %v", err)
+	}
+}
+
+func TestAllowedFeeGenerationYear(t *testing.T) {
+	year := func(y int) *int { return &y }
+	june := time.Date(2026, time.June, 15, 12, 0, 0, 0, time.UTC)
+	december := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	newYearsEve := time.Date(2026, time.December, 31, 23, 59, 0, 0, time.UTC)
+	january := time.Date(2027, time.January, 2, 9, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name   string
+		latest *int
+		now    time.Time
+		want   int
+	}{
+		{"no fee yet", nil, june, 2026},
+		{"no fee yet in december", nil, december, 2026},
+		{"current year exists, before december: correct it", year(2026), june, 2026},
+		{"current year exists, december: next year", year(2026), december, 2027},
+		{"current year exists, new year's eve: next year", year(2026), newYearsEve, 2027},
+		{"next year generated in december: correct it", year(2027), december, 2027},
+		{"next year generated, january: correct it", year(2027), january, 2027},
+		{"forgot december, january: current year", year(2026), january, 2027},
+		{"gap of several years: one year at a time", year(2023), june, 2024},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := services.AllowedFeeGenerationYear(tt.latest, tt.now); got != tt.want {
+				t.Errorf("AllowedFeeGenerationYear() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGenerateAnnualFees_RejectsYearOtherThanAllowed(t *testing.T) {
+	allowed := latestCorrectableYear()
+	fees := &MockMembershipFeeRepository{Fees: []*models.MembershipFee{newFee(1, allowed, 30, 20)}}
+	payments := &MockPaymentRepository{}
+	svc := newFeesTestService(payments, fees, &MockMemberRepository{})
+
+	for _, year := range []int{allowed - 1, allowed + 1} {
+		_, err := svc.GenerateAnnualFees(context.Background(), &input.GenerateAnnualFeesRequest{
+			Year: year, BaseFeeAmount: 30, FamilyFeeExtra: 20,
+		})
+		assertValidationError(t, err)
+	}
+
+	if len(fees.Fees) != 1 || len(payments.CreatedPayments) != 0 {
+		t.Errorf("expected no changes, got %d fees and %d payments", len(fees.Fees), len(payments.CreatedPayments))
+	}
+}
+
+func TestGenerateAnnualFees_AmountsLockedOncePaid(t *testing.T) {
+	year := latestCorrectableYear()
+	paidAt := time.Now()
+	member := &models.Member{ID: 2, MembershipType: models.TipoMembresiaPIndividual, State: models.EstadoActivo}
+
+	fees := &MockMembershipFeeRepository{Fees: []*models.MembershipFee{newFee(1, year, 30, 20)}}
+	payments := &MockPaymentRepository{CreatedPayments: []*models.Payment{
+		newFeePayment(1, 1, 1, 30, models.PaymentStatusPaid, &paidAt),
+	}}
+	svc := newFeesTestService(payments, fees, &MockMemberRepository{ActiveMembers: []*models.Member{member}})
+
+	_, err := svc.GenerateAnnualFees(context.Background(), &input.GenerateAnnualFeesRequest{
+		Year: year, BaseFeeAmount: 35, FamilyFeeExtra: 20,
+	})
+	assertValidationError(t, err)
+	if fees.Fees[0].BaseFeeAmount != 30 {
+		t.Errorf("expected locked base amount 30, got %.2f", fees.Fees[0].BaseFeeAmount)
+	}
+
+	// Same amounts: allowed, only completes missing payments
+	result, err := svc.GenerateAnnualFees(context.Background(), &input.GenerateAnnualFeesRequest{
+		Year: year, BaseFeeAmount: 30, FamilyFeeExtra: 20,
+	})
+	if err != nil {
+		t.Fatalf("expected re-run with same amounts to succeed, got %v", err)
+	}
+	if result.PaymentsGenerated != 1 {
+		t.Errorf("expected 1 missing payment created, got %d", result.PaymentsGenerated)
+	}
+}
+
+func TestGenerateAnnualFees_NoDuplicateWhenPaidFollowingYear(t *testing.T) {
+	year := latestCorrectableYear()
+	paidNextYear := time.Date(year+1, time.January, 10, 10, 0, 0, 0, time.UTC)
+	member := &models.Member{ID: 1, MembershipType: models.TipoMembresiaPIndividual, State: models.EstadoActivo}
+
+	fees := &MockMembershipFeeRepository{Fees: []*models.MembershipFee{newFee(1, year, 30, 20)}}
+	payments := &MockPaymentRepository{CreatedPayments: []*models.Payment{
+		newFeePayment(1, member.ID, 1, 30, models.PaymentStatusPaid, &paidNextYear),
+	}}
+	// The old lookup filtered by payment date: make it miss on purpose
+	payments.FindByMemberFunc = func(context.Context, uint, time.Time, time.Time) ([]models.Payment, error) {
+		return nil, nil
+	}
+	svc := newFeesTestService(payments, fees, &MockMemberRepository{ActiveMembers: []*models.Member{member}})
+
+	result, err := svc.GenerateAnnualFees(context.Background(), &input.GenerateAnnualFeesRequest{
+		Year: year, BaseFeeAmount: 30, FamilyFeeExtra: 20,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.PaymentsGenerated != 0 || len(payments.CreatedPayments) != 1 {
+		t.Errorf("expected no duplicate, got %d generated and %d payments", result.PaymentsGenerated, len(payments.CreatedPayments))
+	}
+}
+
+func TestGetAnnualFeeGenerationOptions(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("no fee yet proposes current year with defaults", func(t *testing.T) {
+		svc := newFeesTestService(&MockPaymentRepository{}, &MockMembershipFeeRepository{}, &MockMemberRepository{})
+		opts, err := svc.GetAnnualFeeGenerationOptions(ctx)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := input.AnnualFeeGenerationOptions{
+			Year:           time.Now().Year(),
+			BaseFeeAmount:  services.DefaultBaseFeeAmount,
+			FamilyFeeExtra: services.DefaultFamilyFeeExtra,
+		}
+		if *opts != want {
+			t.Errorf("got %+v, want %+v", *opts, want)
+		}
+	})
+
+	t.Run("existing allowed year with a paid payment is locked", func(t *testing.T) {
+		year := latestCorrectableYear()
+		paidAt := time.Now()
+		fees := &MockMembershipFeeRepository{Fees: []*models.MembershipFee{
+			newFee(1, year-1, 25, 15),
+			newFee(2, year, 30, 20),
+		}}
+		payments := &MockPaymentRepository{CreatedPayments: []*models.Payment{
+			newFeePayment(1, 1, 2, 30, models.PaymentStatusPaid, &paidAt),
+			newFeePayment(2, 2, 2, 30, models.PaymentStatusPending, nil),
+			newFeePayment(3, 3, 1, 25, models.PaymentStatusPending, nil),
+		}}
+		svc := newFeesTestService(payments, fees, &MockMemberRepository{})
+
+		opts, err := svc.GetAnnualFeeGenerationOptions(ctx)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := input.AnnualFeeGenerationOptions{
+			Year: year, FeeExists: true, AmountsLocked: true, PendingCount: 1, BaseFeeAmount: 30, FamilyFeeExtra: 20,
+		}
+		if *opts != want {
+			t.Errorf("got %+v, want %+v", *opts, want)
+		}
+	})
 }

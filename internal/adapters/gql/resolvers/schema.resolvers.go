@@ -1410,6 +1410,28 @@ func (r *queryResolver) GetPendingFees(ctx context.Context) ([]*models.Membershi
 	return nil, appErrors.New(appErrors.ErrInvalidOperation, "getPendingFees no implementado aún")
 }
 
+// AnnualFeeGenerationOptions is the resolver for the annualFeeGenerationOptions field.
+func (r *queryResolver) AnnualFeeGenerationOptions(ctx context.Context) (*model.AnnualFeeGenerationOptions, error) {
+	// Solo ADMIN puede generar cuotas anuales
+	if err := middleware.MustBeAdmin(ctx); err != nil {
+		return nil, err
+	}
+
+	opts, err := r.paymentService.GetAnnualFeeGenerationOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return &model.AnnualFeeGenerationOptions{
+		Year:            opts.Year,
+		FeeExists:       opts.FeeExists,
+		AmountsLocked:   opts.AmountsLocked,
+		PendingPayments: int(opts.PendingCount),
+		BaseFeeAmount:   opts.BaseFeeAmount,
+		FamilyFeeExtra:  opts.FamilyFeeExtra,
+	}, nil
+}
+
 // GetCashFlow is the resolver for the getCashFlow field.
 func (r *queryResolver) GetCashFlow(ctx context.Context, id string) (*models.CashFlow, error) {
 	// Solo ADMIN puede ver transacciones individuales

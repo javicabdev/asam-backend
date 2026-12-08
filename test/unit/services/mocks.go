@@ -350,6 +350,26 @@ func (m *MockPaymentRepository) FindByMember(ctx context.Context, memberID uint,
 	return result, nil
 }
 
+func (m *MockPaymentRepository) FindByMemberAndFee(ctx context.Context, memberID, feeID uint) ([]models.Payment, error) {
+	var result []models.Payment
+	for _, payment := range m.CreatedPayments {
+		if payment.MemberID == memberID && payment.MembershipFeeID != nil && *payment.MembershipFeeID == feeID {
+			result = append(result, *payment)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockPaymentRepository) CountByFeeAndStatus(ctx context.Context, feeID uint, status models.PaymentStatus) (int64, error) {
+	var count int64
+	for _, payment := range m.CreatedPayments {
+		if payment.MembershipFeeID != nil && *payment.MembershipFeeID == feeID && payment.Status == status {
+			count++
+		}
+	}
+	return count, nil
+}
+
 func (m *MockPaymentRepository) FindByFamily(ctx context.Context, familyID uint, from, to time.Time) ([]models.Payment, error) {
 	return nil, errors.New("not implemented")
 }
