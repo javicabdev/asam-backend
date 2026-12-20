@@ -81,6 +81,88 @@ Con el backup nocturno en marcha, la comprobación al arrancar la API encuentra 
 
 Para lanzar un backup a mano: `./asam-backend backup` en local, o el workflow `Database Backup` (`gh workflow run backup.yml`) en producción.
 
+## Restaurar un backup
+
+El dump está en formato custom, así que se restaura con `pg_restore`, no con `psql`. El servidor es PostgreSQL 17: usa las herramientas de la versión 17 o posterior. El dump se genera con `--no-owner --no-acl`: no contiene propietarios ni permisos, y todo lo restaurado pertenece al usuario que ejecuta `pg_restore`.
+
+> **Atención:** los dumps contienen datos personales reales. Descárgalos en una carpeta temporal y bórralos al terminar.
+
+### Probar un backup en local
+
+Restaura el último backup en un PostgreSQL desechable, sin red ni puertos publicados. No toca producción y solo necesita Docker y `gcloud`. Conviene hacerlo de vez en cuando: que el backup se cree no garantiza que se pueda restaurar.
+
+1. Descarga el último backup:
+
+   ```bash
+   RESTORE_DIR=$(mktemp -d)
+   BACKUP=$(gcloud storage ls 'gs://mutuaasam-backups/production/*.dump' | sort | tail -1)
+   gcloud storage cp "$BACKUP" "$RESTORE_DIR/backup.dump"
+   ```
+
+2. Arranca el PostgreSQL desechable y espera a que acepte conexiones:
+
+   ```bash
+   docker run -d --rm --name asam-restore-test --network none \
+     -e POSTGRES_PASSWORD=restore postgres:17-alpine
+   until docker exec asam-restore-test pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+   ```
+
+3. Restaura. Con `--exit-on-error`, cualquier fallo corta la restauración y devuelve un código distinto de cero:
+
+   ```bash
+   docker exec asam-restore-test createdb -U postgres asam_restore
+   docker exec -i asam-restore-test pg_restore -U postgres -d asam_restore \
+     --no-owner --no-acl --exit-on-error < "$RESTORE_DIR/backup.dump"
+   ```
+
+4. Comprueba el resultado. `version` debe ser la última migración de `migrations/` cuando se hizo el backup, y `dirty` debe ser `f`:
+
+   ```bash
+   docker exec -i asam-restore-test psql -U postgres -d asam_restore <<'SQL'
+   SELECT version, dirty FROM schema_migrations;
+   SELECT 'members' AS tabla, count(*) FROM members
+   UNION ALL SELECT 'families', count(*) FROM families
+   UNION ALL SELECT 'familiars', count(*) FROM familiars
+   UNION ALL SELECT 'payments', count(*) FROM payments
+   UNION ALL SELECT 'cash_flows', count(*) FROM cash_flows;
+   SQL
+   ```
+
+5. Borra el contenedor y la copia local:
+
+   ```bash
+   docker stop asam-restore-test
+   rm -r "$RESTORE_DIR"
+   ```
+
+### Recuperar producción
+
+> Este procedimiento **no se ha ensayado** de principio a fin. Antes de usarlo, valora restaurar desde los backups de Aiven, que pueden ser más recientes.
+
+Restaura siempre en una base de datos **nueva y vacía**, nunca encima de la actual: así la original queda intacta y se puede volver atrás.
+
+1. Prueba antes el backup en local con los pasos anteriores.
+2. Crea una base de datos vacía en Aiven.
+3. Restaura en ella con el mismo usuario que usa la API (secreto `db-user`), para que sea el propietario de las tablas. Aiven solo acepta conexiones cifradas, igual que la API (`DB_SSL_MODE=require`). `pg_restore` pedirá la contraseña:
+
+   ```bash
+   PGSSLMODE=require pg_restore -h <host> -p <puerto> -U <usuario> -d <base-nueva> \
+     --no-owner --no-acl --exit-on-error "$RESTORE_DIR/backup.dump"
+   ```
+
+   El dump crea las extensiones `uuid-ossp` y `pgcrypto`. La prueba en local se hace como superusuario y el usuario de Aiven no lo es, así que este es el punto donde la restauración real puede comportarse distinto. Si `pg_restore` se detiene en una sentencia sobre una extensión, no sigas sobre esa base a medias: bórrala, créala de nuevo y repite sin `--exit-on-error`, revisando uno a uno los errores que muestre.
+
+4. Comprueba los datos con las consultas del paso 4 anterior.
+5. Añade una versión nueva al secreto `db-name` de Secret Manager con el nombre de la base nueva (y a `db-host`, `db-port`, `db-user` y `db-password` si también cambian). El servicio y el job de backup leen la versión `latest` de esos secretos al arrancar cada instancia: desde este momento, cualquier instancia nueva usa ya la base restaurada, mientras que las que estén en marcha siguen en la antigua. Haz el paso siguiente a continuación, sin esperar.
+6. Vuelve a desplegar la versión que estaba en producción, para que todas las instancias pasen a la base nueva. Sin migraciones: el dump ya incluye el esquema y la tabla `schema_migrations`.
+
+   ```bash
+   gh workflow run cloud-run-deploy.yml -f image_tag=<versión> -f run_migrations=false
+   ```
+7. Comprueba que `/health` devuelve `database: healthy` y que los datos son los esperados en la aplicación.
+
+Lo escrito en la base de datos después del backup se pierde.
+
 ## Notas sobre Aiven
 
 Aiven proporciona sus propios backups automáticos diarios con retención configurable según el plan contratado. Los backups descritos en este documento son **complementarios** y proporcionan una copia adicional bajo nuestro control, util para:
