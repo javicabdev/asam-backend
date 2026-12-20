@@ -57,9 +57,42 @@ Hay dos estrategias de retención:
 1. **In-app** (`BACKUP_MAX_RETENTION > 0`): El servicio elimina los backups mas antiguos, manteniendo solo los N mas recientes.
 2. **GCS Lifecycle Policies** (`BACKUP_MAX_RETENTION = 0`, recomendado para GCS): Se delega la limpieza a las políticas de ciclo de vida del bucket, lo que permite mayor flexibilidad (por ejemplo, mover a Nearline tras 30 días y eliminar tras 90).
 
+## Backup diario programado (producción)
+
+El backup al arrancar depende de que la API reciba tráfico: con `min-instances=0`, un día sin visitas no genera backup. Para garantizar uno diario a una hora sin uso existe un Cloud Run Job lanzado por Cloud Scheduler:
+
+- **Comando**: `./asam-backend backup` hace un único backup y termina con código distinto de cero si falla. Solo necesita las variables `DB_*` y `BACKUP_*` (no usa secretos JWT ni de correo).
+- **Cloud Run Job** `asam-backend-backup`: lo crea y actualiza el job `Deploy Backup Job` de `cloud-run-deploy.yml` en cada despliegue, con la misma imagen que el servicio. El workflow no lo ejecuta.
+- **Cloud Scheduler** `asam-backend-backup-daily`: se crea una sola vez a mano (no lo gestiona el workflow):
+
+```bash
+PROJECT_ID=$(gcloud config get-value project)
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+
+gcloud scheduler jobs create http asam-backend-backup-daily \
+  --location=europe-west1 \
+  --schedule="30 3 * * *" \
+  --time-zone="Europe/Madrid" \
+  --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/europe-west1/jobs/asam-backend-backup:run" \
+  --http-method=POST \
+  --oauth-service-account-email="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+```
+
+La cuenta de servicio indicada necesita permiso para ejecutar el job (`roles/run.invoker` sobre el job, o `roles/run.developer`).
+
+Comprobaciones:
+
+```bash
+gcloud run jobs execute asam-backend-backup --region=europe-west1 --wait   # backup manual
+gcloud run jobs executions list --job=asam-backend-backup --region=europe-west1 --limit=5
+gcloud scheduler jobs describe asam-backend-backup-daily --location=europe-west1
+```
+
+Con el backup nocturno en marcha, la comprobación al arrancar la API encuentra siempre un backup de menos de 24 h y no hace nada. Sigue activa como red de seguridad por si el job falla.
+
 ## Backup manual
 
-Ademas de los backups automáticos, el servicio expone el método `BackupNow(ctx)` para disparar un backup manualmente.
+Para lanzar un backup a mano: `./asam-backend backup` en local, o `gcloud run jobs execute asam-backend-backup --region=europe-west1 --wait` en producción.
 
 ## Notas sobre Aiven
 

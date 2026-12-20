@@ -86,7 +86,9 @@ func (s *BackupService) Start(ctx context.Context) {
 		for {
 			select {
 			case <-timer.C:
-				s.performBackup(ctx)
+				if err := s.performBackup(ctx); err != nil {
+					s.logger.Error("Database backup failed", zap.Error(err))
+				}
 				timer.Reset(s.interval)
 			case <-s.done:
 				s.logger.Info("Database backup service stopped")
@@ -146,8 +148,9 @@ func (s *BackupService) Stop() {
 	}
 }
 
-// performBackup executes the backup process
-func (s *BackupService) performBackup(ctx context.Context) {
+// performBackup creates a backup, uploads it to storage and applies retention.
+// It returns an error when no backup was stored.
+func (s *BackupService) performBackup(ctx context.Context) error {
 	s.logger.Info("Starting database backup...")
 	startTime := time.Now()
 
@@ -158,8 +161,7 @@ func (s *BackupService) performBackup(ctx context.Context) {
 	// Create backup in temporary directory
 	tmpDir, err := os.MkdirTemp("", "asam-backup-*")
 	if err != nil {
-		s.logger.Error("Failed to create temporary directory", zap.Error(err))
-		return
+		return fmt.Errorf("create temporary directory: %w", err)
 	}
 	defer func() {
 		if err := os.RemoveAll(tmpDir); err != nil {
@@ -171,14 +173,12 @@ func (s *BackupService) performBackup(ctx context.Context) {
 
 	// Create backup using pg_dump
 	if err := s.createBackup(ctx, backupPath); err != nil {
-		s.logger.Error("Failed to create backup", zap.Error(err))
-		return
+		return fmt.Errorf("create backup: %w", err)
 	}
 
 	// Upload to storage
 	if err := s.storage.Upload(ctx, backupPath, filename); err != nil {
-		s.logger.Error("Failed to upload backup to storage", zap.Error(err))
-		return
+		return fmt.Errorf("upload backup to storage: %w", err)
 	}
 
 	duration := time.Since(startTime)
@@ -191,11 +191,14 @@ func (s *BackupService) performBackup(ctx context.Context) {
 	// Si maxRetention es 0, usa GCS lifecycle policies en su lugar
 	if s.maxRetention > 0 {
 		if err := s.cleanupOldBackups(ctx); err != nil {
+			// The backup itself is stored: a failed cleanup is not a failed backup
 			s.logger.Error("Failed to cleanup old backups", zap.Error(err))
 		}
 	} else {
 		s.logger.Debug("Backup retention disabled - using storage lifecycle policies")
 	}
+
+	return nil
 }
 
 // createBackup creates a database backup using pg_dump
@@ -286,11 +289,11 @@ func (s *BackupService) cleanupOldBackups(ctx context.Context) error {
 	return nil
 }
 
-// BackupNow performs an immediate backup (useful for manual triggers)
+// BackupNow performs an immediate backup and reports whether it was stored.
+// The scheduled backup job runs it once and exits with its result.
 func (s *BackupService) BackupNow(ctx context.Context) error {
 	s.logger.Info("Manual backup triggered")
-	s.performBackup(ctx)
-	return nil
+	return s.performBackup(ctx)
 }
 
 // GetBackupInfo returns information about existing backups
