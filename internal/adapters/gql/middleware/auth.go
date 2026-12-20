@@ -6,13 +6,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
 
+	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/gqlerror"
+	"github.com/vektah/gqlparser/v2/parser"
 	"go.uber.org/zap"
 
 	"github.com/javicabdev/asam-backend/internal/domain/models"
@@ -23,19 +26,25 @@ import (
 	"github.com/javicabdev/asam-backend/pkg/logger"
 )
 
-// publicOperations contiene las operaciones GraphQL que no requieren autenticación.
-// CORRECCIÓN: Todas las claves están ahora en minúsculas para que coincidan con la comprobación `strings.ToLower`.
-var publicOperations = map[string]bool{
+// publicRootFields are the root fields of the schema that can be resolved
+// without a session. A request is public only when every root field it
+// selects is in this set, so what decides is the document the server is going
+// to execute, not the operation name, which the client is free to choose.
+//
+// __schema and __type are only served in development (introspection is not
+// enabled otherwise) and __typename reveals nothing.
+var publicRootFields = map[string]bool{
 	"login":                   true,
-	"refreshtoken":            true,
-	"introspection":           true,
-	"introspectionquery":      true,
+	"refreshToken":            true,
 	"health":                  true,
 	"ping":                    true,
-	"verifyemail":             true,
-	"resendverificationemail": true,
-	"requestpasswordreset":    true,
-	"resetpasswordwithtoken":  true,
+	"verifyEmail":             true,
+	"resendVerificationEmail": true,
+	"requestPasswordReset":    true,
+	"resetPasswordWithToken":  true,
+	"__schema":                true,
+	"__type":                  true,
+	"__typename":              true,
 }
 
 // gqlRequestBody is used to decode the operation name and query from the request body.
@@ -60,24 +69,26 @@ func handleAuthRequest(w http.ResponseWriter, r *http.Request, next http.Handler
 		return
 	}
 
-	operationName, err := getOperationName(r)
+	body, err := readGQLRequestBody(r)
 	if err != nil {
 		logger.Error("[AUTH] Could not parse GraphQL request", zap.Error(err))
 		respondWithBadRequest(w, "Invalid GraphQL request body")
 		return
 	}
 
-	if operationName == "" {
-		logger.Warn("[AUTH] Could not determine operation name. Rejecting as Bad Request.",
+	public, err := selectsOnlyPublicFields(body)
+	if err != nil {
+		logger.Warn("[AUTH] Could not determine the GraphQL operation. Rejecting as Bad Request.",
 			zap.String("path", r.URL.Path),
 			zap.String("method", r.Method),
 			zap.String("ip", getClientIP(r)),
+			zap.Error(err),
 		)
 		respondWithBadRequest(w, "Bad Request: Could not determine GraphQL operation.")
 		return
 	}
 
-	if publicOperations[strings.ToLower(operationName)] {
+	if public {
 		// Public operations still need the client address: the login rate
 		// limiter and the audit trail key on it.
 		ctx := withClientInfo(r.Context(), getClientIP(r), r.UserAgent())
@@ -85,7 +96,7 @@ func handleAuthRequest(w http.ResponseWriter, r *http.Request, next http.Handler
 		return
 	}
 
-	handlePrivateOperation(w, r, next, authService, logger, operationName)
+	handlePrivateOperation(w, r, next, authService, logger, operationNameOf(body))
 }
 
 // handlePrivateOperation gestiona la lógica para operaciones que requieren un token válido.
@@ -121,38 +132,110 @@ func handlePrivateOperation(w http.ResponseWriter, r *http.Request, next http.Ha
 
 var operationNameRegex = regexp.MustCompile(`(?i)(?:mutation|query)\s+(\w+)`)
 
-func getOperationName(r *http.Request) (string, error) {
+// readGQLRequestBody decodes the GraphQL request and leaves the body readable
+// for the handlers that run after the middleware.
+func readGQLRequestBody(r *http.Request) (gqlRequestBody, error) {
+	var reqBody gqlRequestBody
 	if r.Method != http.MethodPost || r.Body == nil {
-		return "", nil
+		return reqBody, nil
 	}
 
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
-		return "", fmt.Errorf("error reading request body: %w", err)
+		return reqBody, fmt.Errorf("error reading request body: %w", err)
 	}
 	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
 	if len(bodyBytes) == 0 {
-		return "", nil
+		return reqBody, nil
 	}
 
-	var reqBody gqlRequestBody
 	if err := json.Unmarshal(bodyBytes, &reqBody); err != nil {
-		return "", fmt.Errorf("error unmarshaling gql request body: %w", err)
+		return reqBody, fmt.Errorf("error unmarshaling gql request body: %w", err)
+	}
+	return reqBody, nil
+}
+
+// selectsOnlyPublicFields reports whether the operation the server would
+// execute for this request touches nothing but public root fields. It picks
+// the operation the same way the executor does (by operationName, or the only
+// one in the document) and fails when there is no such operation.
+func selectsOnlyPublicFields(body gqlRequestBody) (bool, error) {
+	if strings.TrimSpace(body.Query) == "" {
+		return false, errors.New("request has no query")
 	}
 
-	if reqBody.OperationName != "" {
-		return reqBody.OperationName, nil
+	doc, err := parser.ParseQuery(&ast.Source{Input: body.Query})
+	if err != nil {
+		return false, fmt.Errorf("invalid query: %w", err)
 	}
 
-	if reqBody.Query != "" {
-		matches := operationNameRegex.FindStringSubmatch(reqBody.Query)
-		if len(matches) > 1 {
-			return matches[1], nil
+	operation := doc.Operations.ForName(body.OperationName)
+	if operation == nil {
+		return false, fmt.Errorf("operation %q not found in the query", body.OperationName)
+	}
+	if operation.Operation == ast.Subscription {
+		return false, nil
+	}
+
+	return isPublicSelection(operation.SelectionSet, doc.Fragments, map[string]bool{}), nil
+}
+
+// isPublicSelection walks a root selection set, following fragments, and
+// reports whether it is non-empty and made only of public root fields.
+// Anything it cannot resolve counts as private.
+func isPublicSelection(selections ast.SelectionSet, fragments ast.FragmentDefinitionList, visiting map[string]bool) bool {
+	if len(selections) == 0 {
+		return false
+	}
+
+	for _, selection := range selections {
+		switch sel := selection.(type) {
+		case *ast.Field:
+			if !publicRootFields[sel.Name] {
+				return false
+			}
+		case *ast.InlineFragment:
+			if !isPublicSelection(sel.SelectionSet, fragments, visiting) {
+				return false
+			}
+		case *ast.FragmentSpread:
+			fragment := fragments.ForName(sel.Name)
+			if fragment == nil || visiting[sel.Name] {
+				return false
+			}
+			visiting[sel.Name] = true
+			public := isPublicSelection(fragment.SelectionSet, fragments, visiting)
+			delete(visiting, sel.Name)
+			if !public {
+				return false
+			}
+		default:
+			return false
 		}
 	}
+	return true
+}
 
-	return "", nil
+// operationNameOf returns a name for logs: the one the client sent or, failing
+// that, the first one declared in the query. It is never used for decisions.
+func operationNameOf(body gqlRequestBody) string {
+	if body.OperationName != "" {
+		return body.OperationName
+	}
+	if matches := operationNameRegex.FindStringSubmatch(body.Query); len(matches) > 1 {
+		return matches[1]
+	}
+	return ""
+}
+
+// getOperationName returns the operation name of a request, for logging only.
+func getOperationName(r *http.Request) (string, error) {
+	body, err := readGQLRequestBody(r)
+	if err != nil {
+		return "", err
+	}
+	return operationNameOf(body), nil
 }
 
 func isExemptRequest(r *http.Request) bool {
