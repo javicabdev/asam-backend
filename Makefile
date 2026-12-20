@@ -174,11 +174,14 @@ generate-mocks:
 ## Testing commands
 ## ─────────────────────────────────────────────────────────────────
 
+# Every package except the integration tests, which need a database. Tests that
+# live next to the code (cmd/, internal/, pkg/) are unit tests too: listing only
+# ./test/unit/... left them out of CI. Expanded lazily, only by the test targets.
+UNIT_TEST_PKGS = $(shell $(GO) list ./... | grep -v /test/integration)
+
 ## test: Run only unit tests (use 'make test-integration' for integration tests)
 .PHONY: test
-test:
-	@echo "🧪 Running unit tests..."
-	@$(GOTEST) -v -race ./test/unit/...
+test: test-unit
 
 ## test-all: Run all tests (unit + integration, requires postgres)
 .PHONY: test-all
@@ -188,7 +191,7 @@ test-all: test-unit test-integration
 .PHONY: test-unit
 test-unit:
 	@echo "🧪 Running unit tests..."
-	@$(GOTEST) -v -race ./test/unit/...
+	@$(GOTEST) -v -race $(UNIT_TEST_PKGS)
 
 ## test-integration: Run integration tests only (requires postgres running on localhost:5432)
 .PHONY: test-integration
@@ -211,7 +214,7 @@ test-coverage:
 .PHONY: test-unit-coverage
 test-unit-coverage:
 	@echo "📊 Running unit tests with coverage..."
-	@$(GOTEST) -v -race -coverprofile=coverage-unit.out ./test/unit/...
+	@$(GOTEST) -v -race -coverprofile=coverage-unit.out $(UNIT_TEST_PKGS)
 	@$(GO) tool cover -html=coverage-unit.out -o coverage-unit.html
 	@echo "✅ Unit test coverage report: coverage-unit.html"
 
