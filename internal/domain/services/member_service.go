@@ -296,7 +296,10 @@ var memberOrderColumns = map[string]bool{
 	"surnames":          true,
 	"membership_type":   true,
 	"state":             true,
+	"city":              true,
+	"province":          true,
 	"registration_date": true,
+	"leaving_date":      true,
 }
 
 // ListMembers obtiene una lista de miembros según los criterios especificados

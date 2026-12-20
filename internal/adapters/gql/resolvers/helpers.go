@@ -32,14 +32,37 @@ var paymentSortFieldMap = map[string]string{
 }
 
 // memberSortColumns maps the sort fields a client may send for members to
-// their database columns.
-var memberSortColumns = map[string]string{
-	fieldNumeroSocio: "membership_number",
-	"nombre":         "name",
-	"apellidos":      "surnames",
-	"tipo_membresia": "membership_type",
-	"estado":         "state",
-	"fecha_alta":     "registration_date",
+// their database columns. The frontend sends the column names themselves
+// (membership_number, state...); the Spanish API field names are accepted too.
+var memberSortColumns = sortColumns(
+	[]string{
+		"membership_number", "name", "surnames", "membership_type", "state",
+		"city", "province", "registration_date", "leaving_date",
+	},
+	map[string]string{
+		fieldNumeroSocio: "membership_number",
+		"nombre":         "name",
+		"apellidos":      "surnames",
+		"tipo_membresia": "membership_type",
+		"estado":         "state",
+		"poblacion":      "city",
+		"provincia":      "province",
+		"fecha_alta":     "registration_date",
+		"fecha_baja":     "leaving_date",
+	},
+)
+
+// sortColumns builds a sort allowlist: every column is accepted under its own
+// name, and each alias under the column it stands for.
+func sortColumns(columns []string, aliases map[string]string) map[string]string {
+	allowed := make(map[string]string, len(columns)+len(aliases))
+	for _, column := range columns {
+		allowed[column] = column
+	}
+	for alias, column := range aliases {
+		allowed[alias] = column
+	}
+	return allowed
 }
 
 // familySortColumns maps the sort fields a client may send for families to

@@ -16,6 +16,8 @@ func TestOrderByClause(t *testing.T) {
 		{name: "known field", sort: &model.SortInput{Field: "numero_socio", Direction: model.SortDirectionAsc}, want: "membership_number ASC"},
 		{name: "descending", sort: &model.SortInput{Field: "estado", Direction: model.SortDirectionDesc}, want: "state DESC"},
 		{name: "enum spelling", sort: &model.SortInput{Field: "FECHA_ALTA", Direction: model.SortDirectionAsc}, want: "registration_date ASC"},
+		{name: "column name sent by the frontend", sort: &model.SortInput{Field: "membership_type", Direction: model.SortDirectionDesc}, want: "membership_type DESC"},
+		{name: "frontend state column", sort: &model.SortInput{Field: "state", Direction: model.SortDirectionAsc}, want: "state ASC"},
 		{name: "unknown field", sort: &model.SortInput{Field: "password", Direction: model.SortDirectionAsc}, want: ""},
 		{
 			name: "injected expression",
