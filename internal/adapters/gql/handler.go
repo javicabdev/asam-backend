@@ -33,29 +33,38 @@ import (
 	"github.com/javicabdev/asam-backend/pkg/metrics"
 )
 
-// corsMiddleware is a more comprehensive CORS middleware that handles all necessary headers
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Configure CORS headers
-		origin := r.Header.Get("Origin")
-		if origin == "" {
-			origin = "*"
-		}
+// corsMiddleware grants cross-origin access, with credentials, only to the
+// origins in allowedOrigins. Any other origin gets no CORS headers, so the
+// browser refuses to hand the response to the calling page. Requests without
+// an Origin header (curl, server to server, same-origin) are unaffected.
+func corsMiddleware(allowedOrigins []string) func(http.Handler) http.Handler {
+	allowed := make(map[string]struct{}, len(allowedOrigins))
+	for _, origin := range allowedOrigins {
+		allowed[origin] = struct{}{}
+	}
 
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS, PUT, DELETE")
-		w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, X-Request-ID")
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Access-Control-Max-Age", "86400") // 24 hours
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The response depends on the caller's origin, so caches must key on it.
+			w.Header().Add("Vary", "Origin")
 
-		// Handle preflight requests
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
+			if _, ok := allowed[r.Header.Get("Origin")]; ok {
+				w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+				w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, X-Request-ID")
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
+				w.Header().Set("Access-Control-Max-Age", "86400") // 24 hours
+			}
 
-		next.ServeHTTP(w, r)
-	})
+			// Handle preflight requests
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // NewHandler configura y retorna un nuevo handler GraphQL
@@ -236,7 +245,7 @@ func NewHandler(
 	})
 
 	// Aplicar CORS como capa más externa
-	return corsMiddleware(methodHandler)
+	return corsMiddleware(cfg.AllowedOrigins())(methodHandler)
 }
 
 // writeJSON es un helper para escribir JSON en la respuesta
@@ -249,8 +258,5 @@ func writeJSON(w http.ResponseWriter, data any) {
 
 // NewPlaygroundHandler crea un nuevo handler para el playground GraphQL
 func NewPlaygroundHandler() http.Handler {
-	playgroundHandler := playground.Handler("ASAM GraphQL Playground", "/graphql")
-
-	// Aplicar CORS al playgroundHandler para consistencia
-	return corsMiddleware(playgroundHandler)
+	return playground.Handler("ASAM GraphQL Playground", "/graphql")
 }
