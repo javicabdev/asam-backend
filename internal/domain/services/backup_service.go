@@ -27,9 +27,9 @@ type BackupService struct {
 	environment  string
 	logger       logger.Logger
 	interval     time.Duration
-	ticker       *time.Ticker
+	timer        *time.Timer
 	done         chan bool
-	mu           sync.Mutex // Protects ticker
+	mu           sync.Mutex // Protects timer
 }
 
 // NewBackupService creates a new backup service
@@ -62,28 +62,32 @@ func NewBackupService(
 	}
 }
 
-// Start begins the backup service
+// Start begins the backup service.
+//
+// It does not back up unconditionally: every Cloud Run cold start creates a new
+// instance, and a pg_dump on each one loads the database for no benefit. The
+// first backup runs when the newest stored one is older than the interval.
 func (s *BackupService) Start(ctx context.Context) {
+	wait := s.untilNextBackup(ctx, time.Now())
+
 	s.logger.Info("Starting database backup service",
 		zap.Duration("interval", s.interval),
+		zap.Duration("first_backup_in", wait),
 		zap.Int("max_retention", s.maxRetention),
 		zap.String("environment", s.environment),
 	)
 
-	// Run immediately on start
-	s.performBackup(ctx)
-
-	// Then run periodically
 	s.mu.Lock()
-	s.ticker = time.NewTicker(s.interval)
-	ticker := s.ticker
+	s.timer = time.NewTimer(wait)
+	timer := s.timer
 	s.mu.Unlock()
 
 	go func() {
 		for {
 			select {
-			case <-ticker.C:
+			case <-timer.C:
 				s.performBackup(ctx)
+				timer.Reset(s.interval)
 			case <-s.done:
 				s.logger.Info("Database backup service stopped")
 				return
@@ -95,11 +99,42 @@ func (s *BackupService) Start(ctx context.Context) {
 	}()
 }
 
+// untilNextBackup returns how long to wait before the next backup is due,
+// based on the newest backup in storage. It returns 0 when a backup is due now:
+// there is none yet, the newest one is older than the interval, or storage
+// cannot be listed (better one backup too many than none).
+func (s *BackupService) untilNextBackup(ctx context.Context, now time.Time) time.Duration {
+	backups, err := s.storage.List(ctx, s.environment)
+	if err != nil {
+		s.logger.Warn("Could not list existing backups, backing up now", zap.Error(err))
+		return 0
+	}
+	if len(backups) == 0 {
+		return 0
+	}
+
+	// List returns backups sorted newest first
+	age := now.Sub(backups[0].ModTime)
+	if age >= s.interval {
+		return 0
+	}
+	if age < 0 {
+		// Clock skew between this instance and storage: treat it as just taken
+		return s.interval
+	}
+
+	s.logger.Info("Recent backup found, skipping backup on startup",
+		zap.String("latest_backup", backups[0].Name),
+		zap.Duration("age", age),
+	)
+	return s.interval - age
+}
+
 // Stop stops the backup service
 func (s *BackupService) Stop() {
 	s.mu.Lock()
-	if s.ticker != nil {
-		s.ticker.Stop()
+	if s.timer != nil {
+		s.timer.Stop()
 	}
 	s.mu.Unlock()
 
