@@ -186,7 +186,6 @@ func NewHandler(
 	authMiddleware := middleware.AuthMiddleware(authService, appLogger)
 	validationMiddleware := middleware.NewValidationMiddleware()
 	recoveryMiddleware := middleware.NewRecoveryMiddleware(appLogger)
-	transactionMiddleware := middleware.NewTransactionMiddleware(db)
 	rateLimiter := auth.NewRateLimiter(
 		rate.Limit(cfg.RateLimitRPS),
 		cfg.RateLimitBurst,
@@ -206,13 +205,12 @@ func NewHandler(
 	handlerChain = authMiddleware(handlerChain) // Autenticación JWT - establece el usuario en el contexto
 
 	// Luego aplicamos los demás middlewares
-	handlerChain = transactionMiddleware.Handler(handlerChain) // Transacciones
-	handlerChain = metricsMiddleware(handlerChain)             // Métricas
-	handlerChain = errorHandler.Handler(handlerChain)          // Error handling
-	handlerChain = validationMiddleware.Handler(handlerChain)  // Validación
-	handlerChain = rateLimiter.Middleware(handlerChain)        // Rate limiting
-	handlerChain = recoveryMiddleware.Handler(handlerChain)    // Recuperación de pánicos
-	handlerChain = securityHeaders.Middleware(handlerChain)    // Headers de seguridad
+	handlerChain = metricsMiddleware(handlerChain)            // Métricas
+	handlerChain = errorHandler.Handler(handlerChain)         // Error handling
+	handlerChain = validationMiddleware.Handler(handlerChain) // Validación
+	handlerChain = rateLimiter.Middleware(handlerChain)       // Rate limiting
+	handlerChain = recoveryMiddleware.Handler(handlerChain)   // Recuperación de pánicos
+	handlerChain = securityHeaders.Middleware(handlerChain)   // Headers de seguridad
 
 	// Crear handler de validación de función
 	methodHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
