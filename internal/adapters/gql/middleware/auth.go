@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/javicabdev/asam-backend/internal/domain/models"
 	"github.com/javicabdev/asam-backend/internal/ports/input"
+	"github.com/javicabdev/asam-backend/pkg/auth"
 	"github.com/javicabdev/asam-backend/pkg/constants"
 	appErrors "github.com/javicabdev/asam-backend/pkg/errors"
 	"github.com/javicabdev/asam-backend/pkg/logger"
@@ -78,7 +78,10 @@ func handleAuthRequest(w http.ResponseWriter, r *http.Request, next http.Handler
 	}
 
 	if publicOperations[strings.ToLower(operationName)] {
-		next.ServeHTTP(w, r)
+		// Public operations still need the client address: the login rate
+		// limiter and the audit trail key on it.
+		ctx := withClientInfo(r.Context(), getClientIP(r), r.UserAgent())
+		next.ServeHTTP(w, r.WithContext(ctx))
 		return
 	}
 
@@ -174,9 +177,12 @@ func enrichContextWithUserInfo(ctx context.Context, user *models.User, token, cl
 	ctx = context.WithValue(ctx, constants.AuthTokenContextKey, token)
 	ctx = context.WithValue(ctx, constants.UserIDContextKey, user.ID)
 	ctx = context.WithValue(ctx, constants.UserRoleContextKey, user.Role)
+	return withClientInfo(ctx, clientIP, userAgent)
+}
+
+func withClientInfo(ctx context.Context, clientIP, userAgent string) context.Context {
 	ctx = context.WithValue(ctx, constants.IPContextKey, clientIP)
-	ctx = context.WithValue(ctx, constants.UserAgentContextKey, userAgent)
-	return ctx
+	return context.WithValue(ctx, constants.UserAgentContextKey, userAgent)
 }
 
 func handleAuthFailure(w http.ResponseWriter, msg string, logger logger.Logger, operation, clientIP string, err error) {
@@ -189,15 +195,7 @@ func handleAuthFailure(w http.ResponseWriter, msg string, logger logger.Logger, 
 }
 
 func getClientIP(r *http.Request) string {
-	if xForwardedFor := r.Header.Get("X-Forwarded-For"); xForwardedFor != "" {
-		return strings.TrimSpace(strings.Split(xForwardedFor, ",")[0])
-	}
-
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return strings.TrimSpace(r.RemoteAddr)
-	}
-	return ip
+	return auth.ClientIP(r)
 }
 
 func respondWithAuthError(w http.ResponseWriter, message string) {

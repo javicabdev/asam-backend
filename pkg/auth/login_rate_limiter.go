@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/time/rate"
 
+	"github.com/javicabdev/asam-backend/pkg/constants"
 	"github.com/javicabdev/asam-backend/pkg/logger"
 )
 
@@ -69,12 +70,11 @@ func NewLoginRateLimiterWithConfig(
 
 // getKey generates a unique key for tracking attempts
 func (l *LoginRateLimiter) getKey(ctx context.Context, identifier string) string {
-	// Combine username with IP for better tracking
-	ip := "unknown"
-	if ipValue := ctx.Value("ip"); ipValue != nil {
-		if ipStr, ok := ipValue.(string); ok {
-			ip = ipStr
-		}
+	// Combine username with IP so that failed attempts from one address
+	// cannot lock the account for everyone else.
+	ip, ok := ctx.Value(constants.IPContextKey).(string)
+	if !ok || ip == "" {
+		ip = "unknown"
 	}
 	return fmt.Sprintf("%s:%s", identifier, ip)
 }

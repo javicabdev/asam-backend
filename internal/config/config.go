@@ -4,6 +4,8 @@ package config
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -83,6 +85,10 @@ type Config struct {
 	// URL base de la aplicación
 	BaseURL string `env:"BASE_URL,default=http://localhost:5173"`
 
+	// Extra browser origins allowed to call the API, comma separated.
+	// BASE_URL is always allowed.
+	CORSAllowedOrigins string `env:"CORS_ALLOWED_ORIGINS"`
+
 	// Configuración de backups automáticos
 	BackupEnabled      bool          `env:"BACKUP_ENABLED,default=false"`
 	BackupInterval     time.Duration `env:"BACKUP_INTERVAL,default=24h"`            // Backup diario recomendado
@@ -151,4 +157,19 @@ func LoadConfig() (*Config, error) {
 	}
 
 	return &c, nil
+}
+
+// AllowedOrigins returns the browser origins that may call the API with
+// credentials: the frontend (BASE_URL) plus CORS_ALLOWED_ORIGINS.
+func (c *Config) AllowedOrigins() []string {
+	candidates := append([]string{c.BaseURL}, strings.Split(c.CORSAllowedOrigins, ",")...)
+
+	origins := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		origin := strings.TrimRight(strings.TrimSpace(candidate), "/")
+		if origin != "" && !slices.Contains(origins, origin) {
+			origins = append(origins, origin)
+		}
+	}
+	return origins
 }
