@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -230,5 +231,57 @@ func TestBackupService_GetBackupInfo(t *testing.T) {
 		if backups[0].Name != "backup_test_20251116_110000.dump" {
 			t.Errorf("Expected newest backup first, got %s", backups[0].Name)
 		}
+	}
+}
+
+type fakeBackupStorage struct {
+	backups []BackupFileInfo
+	listErr error
+}
+
+func (f fakeBackupStorage) Upload(context.Context, string, string) error { return nil }
+func (f fakeBackupStorage) List(context.Context, string) ([]BackupFileInfo, error) {
+	return f.backups, f.listErr
+}
+func (f fakeBackupStorage) Delete(context.Context, string) error { return nil }
+func (f fakeBackupStorage) Close() error                         { return nil }
+
+func TestBackupService_UntilNextBackup(t *testing.T) {
+	cfg := logger.DefaultConfig()
+	cfg.Development = true
+	testLogger, err := logger.InitLogger(cfg)
+	if err != nil {
+		t.Fatalf("Failed to create logger: %v", err)
+	}
+
+	const interval = 24 * time.Hour
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	backupAt := func(age time.Duration) BackupFileInfo {
+		return BackupFileInfo{Name: "backup_test.dump", ModTime: now.Add(-age)}
+	}
+
+	tests := []struct {
+		name    string
+		storage fakeBackupStorage
+		want    time.Duration
+	}{
+		{name: "no backups yet", storage: fakeBackupStorage{}, want: 0},
+		{name: "storage cannot be listed", storage: fakeBackupStorage{listErr: errors.New("bucket unavailable")}, want: 0},
+		{name: "latest backup older than the interval", storage: fakeBackupStorage{backups: []BackupFileInfo{backupAt(25 * time.Hour)}}, want: 0},
+		{name: "latest backup exactly one interval old", storage: fakeBackupStorage{backups: []BackupFileInfo{backupAt(interval)}}, want: 0},
+		{name: "recent backup waits for the remainder", storage: fakeBackupStorage{backups: []BackupFileInfo{backupAt(6 * time.Hour)}}, want: 18 * time.Hour},
+		{name: "only the newest backup counts", storage: fakeBackupStorage{backups: []BackupFileInfo{backupAt(time.Hour), backupAt(48 * time.Hour)}}, want: 23 * time.Hour},
+		{name: "backup dated in the future waits a full interval", storage: fakeBackupStorage{backups: []BackupFileInfo{backupAt(-5 * time.Minute)}}, want: interval},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			service := NewBackupService("localhost", "5432", "postgres", "postgres", "test_db",
+				tt.storage, 0, "test", testLogger, interval)
+
+			if got := service.untilNextBackup(context.Background(), now); got != tt.want {
+				t.Errorf("untilNextBackup() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

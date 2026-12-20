@@ -6,7 +6,7 @@ El backend incluye un servicio de copias de seguridad automáticas que ejecuta `
 
 El servicio de backup (`internal/domain/services/backup_service.go`) se ejecuta como una goroutine dentro del proceso principal de la API. Al arrancar:
 
-1. Realiza un backup inmediato
+1. Consulta el backup más reciente en el almacenamiento. Si no hay ninguno o tiene más antigüedad que `BACKUP_INTERVAL`, realiza un backup inmediato. Si es más reciente, no hace nada y programa el siguiente para cuando se cumpla el intervalo. Así un arranque en frío de Cloud Run no lanza un `pg_dump` cada vez
 2. Programa backups periódicos según el intervalo configurado
 3. Limpia backups antiguos según la política de retención
 
