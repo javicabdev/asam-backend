@@ -289,8 +289,22 @@ func (s *memberService) DeactivateMember(ctx context.Context, id uint, fechaBaja
 	return nil
 }
 
+// memberOrderColumns are the columns a member list may be ordered by.
+var memberOrderColumns = map[string]bool{
+	"membership_number": true,
+	"name":              true,
+	"surnames":          true,
+	"membership_type":   true,
+	"state":             true,
+	"registration_date": true,
+}
+
 // ListMembers obtiene una lista de miembros según los criterios especificados
 func (s *memberService) ListMembers(ctx context.Context, filters input.MemberFilters) ([]*models.Member, int, error) {
+	if filters.OrderBy != "" && !isValidOrderBy(filters.OrderBy, memberOrderColumns) {
+		return nil, 0, errors.Validation("campo de ordenamiento inválido", "orderBy", filters.OrderBy)
+	}
+
 	// Convertir filtros de input a output
 	repoFilters := output.MemberFilters{
 		Estado:        filters.State,

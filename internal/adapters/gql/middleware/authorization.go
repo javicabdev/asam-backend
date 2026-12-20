@@ -195,9 +195,10 @@ func CanAccessMember(ctx context.Context, memberID uint) error {
 // Por ahora, solo permite acceso si el usuario es el miembro origen de la familia
 // TODO: Expandir para incluir cónyuges y familiares cuando se implemente GetMembersByFamilyID
 func CanAccessFamily(ctx context.Context, originMemberID *uint) error {
-	// Si no hay miembro origen, no hay restricciones específicas
+	// A family without an origin member belongs to no USER, so only an admin
+	// may read it. Same rule as CanAccessPayment.
 	if originMemberID == nil {
-		return nil
+		return MustBeAdmin(ctx)
 	}
 
 	userMemberID, err := GetMemberIDFromContext(ctx)

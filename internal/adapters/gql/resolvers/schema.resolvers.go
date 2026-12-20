@@ -1143,9 +1143,7 @@ func (r *queryResolver) ListFamilies(ctx context.Context, filter *model.FamilyFi
 				searchTerm = filter.SearchTerm
 			}
 			// sort (campo + dirección)
-			if filter.Sort != nil {
-				orderBy = fmt.Sprintf("%s %s", filter.Sort.Field, filter.Sort.Direction)
-			}
+			orderBy = orderByClause(familySortColumns, filter.Sort)
 		}
 
 		// 3) Llamar a tu servicio / repositorio para obtener la lista
@@ -1595,13 +1593,17 @@ func (r *queryResolver) GetBalance(ctx context.Context) (float64, error) {
 
 // GetNextMemberNumber is the resolver for the getNextMemberNumber field.
 func (r *queryResolver) GetNextMemberNumber(ctx context.Context, isFamily bool) (string, error) {
-	// Llamar directamente al servicio de miembros
+	if err := middleware.MustBeAdmin(ctx); err != nil {
+		return "", err
+	}
 	return r.memberService.GetNextMemberNumber(ctx, isFamily)
 }
 
 // CheckMemberNumberExists is the resolver for the checkMemberNumberExists field.
 func (r *queryResolver) CheckMemberNumberExists(ctx context.Context, memberNumber string) (bool, error) {
-	// Llamar directamente al servicio de miembros
+	if err := middleware.MustBeAdmin(ctx); err != nil {
+		return false, err
+	}
 	return r.memberService.CheckMemberNumberExists(ctx, memberNumber)
 }
 

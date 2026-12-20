@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/javicabdev/asam-backend/internal/domain/models"
@@ -181,13 +180,11 @@ func (s *familyService) List(ctx context.Context, page, pageSize int, searchTerm
 			"esposa_apellidos": true,
 		}
 
-		// Extraer el campo de ordenamiento (quitando el ASC/DESC)
-		parts := strings.Fields(orderBy)
-		if !validFields[strings.ToLower(parts[0])] {
+		if !isValidOrderBy(orderBy, validFields) {
 			return nil, 0, errors.Validation(
 				"campo de ordenamiento inválido",
 				"orderBy",
-				parts[0],
+				orderBy,
 			)
 		}
 	}

@@ -21,7 +21,6 @@ type emailResolver struct {
 func (r *emailResolver) SendVerificationEmail(ctx context.Context) (*model.MutationResponse, error) {
 	// Debug logging
 	r.logger.Info("[DEBUG] SendVerificationEmail called",
-		zap.Any("contextKeys", ctx),
 		zap.Bool("hasUserKey", ctx.Value(constants.UserContextKey) != nil),
 		zap.String("userKeyType", fmt.Sprintf("%T", ctx.Value(constants.UserContextKey))),
 	)
