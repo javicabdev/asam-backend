@@ -105,6 +105,13 @@ symptom reappears, you'll recognise it.)_
   `docs/dependabot/runbook.md`. So CI is the only gate on those bumps: if an
   update could break something CI doesn't cover, add the test rather than
   reviewing by hand.
+- **Jobs that read the workspace artifact must also check out the repo.**
+  `upload-artifact` skips hidden files, so the artifact has no `.golangci.yml`
+  (nor `.github/`). `Lint Code` ran without it until v1.12.2: golangci-lint fell
+  back to its default linters, a `goconst` finding passed CI, and the release
+  (full checkout, real config) failed after the tag was pushed. Before a release,
+  the lint that counts is the one with the config:
+  `golangci-lint run ./cmd/... ./internal/... ./pkg/... ./test/...` (v2.14.0).
 - **Workflows are linted by actionlint**: the `Lint Workflows` job in `ci.yml`
   (pinned there, `@v1.7.12`), with shellcheck on `run:` scripts. Keep it at zero
   findings. Pass `inputs.*` and other user-controlled values to scripts through
