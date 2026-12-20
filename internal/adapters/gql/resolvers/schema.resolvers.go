@@ -1166,19 +1166,14 @@ func (r *queryResolver) ListFamilies(ctx context.Context, filter *model.FamilyFi
 		}, nil
 	}
 
-	// USER: solo puede ver familias donde es el miembro origen
-	// Obtener todas las familias y filtrar
-	families, _, err := r.familyService.List(ctx, 1, 1000, nil, "")
-	if err != nil {
+	// USER: only the family whose origin member is the caller, looked up directly
+	userFamilies := []*models.Family{}
+	family, err := r.familyService.GetByOriginMemberID(ctx, *memberID)
+	switch {
+	case err == nil && family != nil:
+		userFamilies = append(userFamilies, family)
+	case err != nil && !appErrors.IsNotFoundError(err):
 		return nil, err
-	}
-
-	// Filtrar solo las familias donde el usuario es miembro origen
-	var userFamilies []*models.Family
-	for _, family := range families {
-		if family.MiembroOrigenID != nil && *family.MiembroOrigenID == *memberID {
-			userFamilies = append(userFamilies, family)
-		}
 	}
 
 	return &model.FamilyConnection{
@@ -1320,8 +1315,9 @@ func (r *queryResolver) GetPaymentStatus(ctx context.Context, id string) (models
 
 // ListPayments is the resolver for the listPayments field.
 func (r *queryResolver) ListPayments(ctx context.Context, filter *model.PaymentFilter) (*model.PaymentConnection, error) {
-	// Only ADMIN can list all payments
-	if err := middleware.MustBeAdmin(ctx); err != nil {
+	// nil for ADMIN; a USER is always scoped to their own member
+	memberID, err := middleware.GetMemberIDFromContext(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1329,6 +1325,10 @@ func (r *queryResolver) ListPayments(ctx context.Context, filter *model.PaymentF
 	filters, err := r.mapPaymentFilterToDomain(filter)
 	if err != nil {
 		return nil, err
+	}
+	if memberID != nil {
+		// Whatever member_id the client sent, a USER only lists their own payments
+		filters.MemberID = memberID
 	}
 
 	// Call service
