@@ -90,11 +90,7 @@ func (rl *RateLimiter) cleanupVisitors() {
 // to incoming requests based on client IP address.
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Obtener IP del visitante
-		ip := r.RemoteAddr
-		if forwardedFor := r.Header.Get("X-Forwarded-For"); forwardedFor != "" {
-			ip = forwardedFor
-		}
+		ip := ClientIP(r)
 
 		// Obtener limiter para esta IP
 		limiter := rl.getVisitor(ip)
