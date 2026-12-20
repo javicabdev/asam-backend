@@ -562,46 +562,12 @@ func initializeServicesAndDependencies(ctx context.Context, cfg *config.Config, 
 	// 6. Initialize backup service if enabled
 	var backupService *services.BackupService
 	if cfg.BackupEnabled {
-		// Initialize storage backend based on configuration
-		var storage services.BackupStorage
-		var storageErr error
-
-		switch cfg.BackupStorageType {
-		case "gcs":
-			storage, storageErr = services.NewGCSStorage(
-				ctx,
-				cfg.BackupGCSBucket,
-				cfg.BackupGCSPrefix,
-				appLogger,
+		storage, storageErr := newBackupStorage(ctx, cfg.BackupStorageType, cfg.BackupDir, cfg.BackupGCSBucket, cfg.BackupGCSPrefix, appLogger)
+		if storageErr != nil {
+			appLogger.Error("Failed to initialize backup storage",
+				zap.Error(storageErr),
+				zap.String("storage_type", cfg.BackupStorageType),
 			)
-			if storageErr != nil {
-				appLogger.Error("Failed to initialize GCS storage",
-					zap.Error(storageErr),
-					zap.String("bucket", cfg.BackupGCSBucket),
-				)
-			} else {
-				appLogger.Info("Using Google Cloud Storage for backups",
-					zap.String("bucket", cfg.BackupGCSBucket),
-					zap.String("prefix", cfg.BackupGCSPrefix),
-				)
-			}
-		case "filesystem":
-			storage, storageErr = services.NewFilesystemStorage(cfg.BackupDir, appLogger)
-			if storageErr != nil {
-				appLogger.Error("Failed to initialize filesystem storage",
-					zap.Error(storageErr),
-					zap.String("backup_dir", cfg.BackupDir),
-				)
-			} else {
-				appLogger.Info("Using filesystem storage for backups",
-					zap.String("backup_dir", cfg.BackupDir),
-				)
-			}
-		default:
-			appLogger.Error("Invalid backup storage type",
-				zap.String("type", cfg.BackupStorageType),
-			)
-			storageErr = fmt.Errorf("invalid backup storage type: %s", cfg.BackupStorageType)
 		}
 
 		if storageErr == nil && storage != nil {
@@ -1291,6 +1257,18 @@ func main() {
 	// Version information
 	if len(os.Args) > 1 && os.Args[1] == "version" {
 		fmt.Printf("ASAM Backend %s (commit: %s, built: %s)\n", Version, Commit, BuildTime)
+		return
+	}
+
+	// One-shot backup, run by the scheduled Cloud Run Job
+	if len(os.Args) > 1 && os.Args[1] == "backup" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := runBackup(ctx)
+		stop()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "backup failed: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 

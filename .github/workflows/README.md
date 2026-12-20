@@ -35,6 +35,15 @@ Este directorio contiene los workflows de CI/CD para ASAM Backend.
 - **Secretos**: `AIVEN_API_TOKEN`, `AIVEN_PROJECT`, `AIVEN_SERVICE` (ver [docs/github-secrets-setup.md](../../docs/github-secrets-setup.md))
 - **Duración**: < 1 minuto
 
+### 5. `backup.yml` - Backup diario de la base de datos
+- **Trigger**: Programado (cada día, 02:30 UTC) o manual (workflow_dispatch)
+- **Acciones**:
+  - Ejecuta el Cloud Run Job `asam-backend-backup` (`./asam-backend backup`) y espera a que termine
+  - Falla si el backup falla, así que GitHub avisa por correo
+- **Secretos**: `GCP_SA_KEY` (el mismo del despliegue)
+- **Detalles**: [docs/backups.md](../../docs/backups.md)
+- **Duración**: ~1-2 minutos
+
 ## Flujo de CI/CD
 
 ```mermaid

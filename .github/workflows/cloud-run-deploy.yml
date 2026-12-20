@@ -221,6 +221,57 @@ jobs:
             echo "- **Workflow run**: [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  backup-job:
+    name: Deploy Backup Job
+    # Keeps the scheduled backup on the same image as the service. backup.yml
+    # runs this Cloud Run Job every night (see docs/backups.md): the job is only
+    # deployed here, never executed.
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      BACKUP_JOB_NAME: asam-backend-backup
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093  # v3.0.0
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db  # v3.0.1
+
+      - name: Deploy backup job
+        run: |
+          GCR_IMAGE="gcr.io/${{ env.PROJECT_ID }}/${{ env.SERVICE_NAME }}:${IMAGE_TAG}"
+          LABEL_TAG=${IMAGE_TAG//./-}
+
+          # --args replaces the image CMD and keeps its ENTRYPOINT (dumb-init).
+          # The job needs the database and bucket settings only: no JWT or mail secrets.
+          # --max-retries=0: a failed backup must show as a failed execution, and the
+          # API still backs up on its next start when the newest backup is over 24h old.
+          gcloud run jobs deploy "$BACKUP_JOB_NAME" \
+            --image="${GCR_IMAGE}" \
+            --region=${{ env.REGION }} \
+            --args="./asam-backend,backup" \
+            --set-env-vars="BACKUP_STORAGE_TYPE=gcs" \
+            --set-env-vars="BACKUP_GCS_BUCKET=mutuaasam-backups" \
+            --set-env-vars="BACKUP_GCS_PREFIX=production" \
+            --set-env-vars="BACKUP_MAX_RETENTION=0" \
+            --set-env-vars="BACKUP_ENVIRONMENT=production" \
+            --set-secrets="DB_HOST=db-host:latest" \
+            --set-secrets="DB_PORT=db-port:latest" \
+            --set-secrets="DB_USER=db-user:latest" \
+            --set-secrets="DB_PASSWORD=db-password:latest" \
+            --set-secrets="DB_NAME=db-name:latest" \
+            --cpu=1 \
+            --memory=512Mi \
+            --max-retries=0 \
+            --task-timeout=10m \
+            --labels="managed-by=github-actions,image-tag=${LABEL_TAG}" \
+            --quiet
+
   migrate:
     name: Run Database Migrations
     if: github.event.inputs.run_migrations == 'true'

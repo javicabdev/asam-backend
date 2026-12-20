@@ -285,3 +285,22 @@ func TestBackupService_UntilNextBackup(t *testing.T) {
 		})
 	}
 }
+
+func TestBackupService_BackupNowReportsFailure(t *testing.T) {
+	cfg := logger.DefaultConfig()
+	cfg.Development = true
+	testLogger, err := logger.InitLogger(cfg)
+	if err != nil {
+		t.Fatalf("Failed to create logger: %v", err)
+	}
+
+	// With an empty PATH pg_dump cannot be found, so no backup can be created
+	t.Setenv("PATH", "")
+
+	service := NewBackupService("localhost", "5432", "postgres", "postgres", "test_db",
+		fakeBackupStorage{}, 0, "test", testLogger, time.Hour)
+
+	if err := service.BackupNow(context.Background()); err == nil {
+		t.Fatal("BackupNow() = nil, want an error when the backup cannot be created")
+	}
+}

@@ -94,6 +94,35 @@ type Config struct {
 	BackupEnvironment  string        `env:"BACKUP_ENVIRONMENT,default=production"`
 }
 
+// BackupJobConfig is the configuration of the one-shot backup command.
+// It is a subset of Config on purpose: the job needs neither JWT secrets nor
+// the mail API key, so it does not have to be given them.
+type BackupJobConfig struct {
+	DBHost     string `env:"DB_HOST,default=localhost"`
+	DBPort     string `env:"DB_PORT,default=5432"`
+	DBUser     string `env:"DB_USER,default=postgres"`
+	DBPassword string `env:"DB_PASSWORD,default=postgres"`
+	DBName     string `env:"DB_NAME,default=asam_db"`
+
+	BackupStorageType  string `env:"BACKUP_STORAGE_TYPE,default=filesystem"`
+	BackupDir          string `env:"BACKUP_DIR,default=./var/asam-backups"`
+	BackupGCSBucket    string `env:"BACKUP_GCS_BUCKET,default=asam-db-backups"`
+	BackupGCSPrefix    string `env:"BACKUP_GCS_PREFIX,default="`
+	BackupMaxRetention int    `env:"BACKUP_MAX_RETENTION,default=0"`
+	BackupEnvironment  string `env:"BACKUP_ENVIRONMENT,default=production"`
+}
+
+// LoadBackupJobConfig loads the configuration of the one-shot backup command.
+func LoadBackupJobConfig() (*BackupJobConfig, error) {
+	_ = godotenv.Load()
+
+	var c BackupJobConfig
+	if err := envconfigpkg.Process(context.Background(), &c); err != nil {
+		return nil, errors.InternalError("failed to parse backup env config", err)
+	}
+	return &c, nil
+}
+
 // LoadConfig carga las variables de entorno y las mapea a la estructura Config.
 // Sigue el patrón 12-Factor App:
 // - En desarrollo local: lee de .env (si existe) vía godotenv

@@ -57,9 +57,29 @@ Hay dos estrategias de retención:
 1. **In-app** (`BACKUP_MAX_RETENTION > 0`): El servicio elimina los backups mas antiguos, manteniendo solo los N mas recientes.
 2. **GCS Lifecycle Policies** (`BACKUP_MAX_RETENTION = 0`, recomendado para GCS): Se delega la limpieza a las políticas de ciclo de vida del bucket, lo que permite mayor flexibilidad (por ejemplo, mover a Nearline tras 30 días y eliminar tras 90).
 
+## Backup diario programado (producción)
+
+El backup al arrancar depende de que la API reciba tráfico: con `min-instances=0`, un día sin visitas no genera backup. Para garantizar uno diario a una hora sin uso existe un Cloud Run Job lanzado cada noche por un workflow de GitHub Actions:
+
+- **Comando**: `./asam-backend backup` hace un único backup y termina con código distinto de cero si falla. Solo necesita las variables `DB_*` y `BACKUP_*` (no usa secretos JWT ni de correo).
+- **Cloud Run Job** `asam-backend-backup`: lo crea y actualiza el job `Deploy Backup Job` de `cloud-run-deploy.yml` en cada despliegue, con la misma imagen que el servicio. Ese workflow no lo ejecuta.
+- **Disparador**: `.github/workflows/backup.yml` ejecuta el job cada día a las 02:30 UTC con `gcloud run jobs execute --wait`. Si el backup falla, el workflow falla y GitHub avisa por correo. También se puede lanzar a mano desde la pestaña Actions (`Database Backup` → `Run workflow`).
+
+Se usa un cron de GitHub Actions en lugar de Cloud Scheduler porque no requiere habilitar otra API ni permisos nuevos en GCP, reutiliza las credenciales de despliegue y da aviso de fallos sin configurar nada más. Dos límites a tener en cuenta: GitHub puede retrasar unos minutos la ejecución, y desactiva los cron tras 60 días sin actividad en el repositorio (se reactivan desde la pestaña Actions).
+
+Comprobaciones:
+
+```bash
+gh run list --workflow=backup.yml --limit 5
+gcloud run jobs executions list --job=asam-backend-backup --region=europe-west1 --limit=5
+gcloud storage ls -l gs://mutuaasam-backups/production/ | tail -5
+```
+
+Con el backup nocturno en marcha, la comprobación al arrancar la API encuentra siempre un backup de menos de 24 h y no hace nada. Sigue activa como red de seguridad por si el job falla.
+
 ## Backup manual
 
-Ademas de los backups automáticos, el servicio expone el método `BackupNow(ctx)` para disparar un backup manualmente.
+Para lanzar un backup a mano: `./asam-backend backup` en local, o el workflow `Database Backup` (`gh workflow run backup.yml`) en producción.
 
 ## Notas sobre Aiven
 
