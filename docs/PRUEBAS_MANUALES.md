@@ -189,8 +189,8 @@ id | member_id | amount  | status  | membership_fee_id | notes
 ## 🐛 Troubleshooting
 
 ### Problema: "Could not determine GraphQL operation"
-- **Solución**: Añadir `operationName` en la request
-- **Ejemplo**: `{"operationName":"GenerateFees","query":"mutation GenerateFees{...}"}`
+- **Causa**: la petición no trae `query`, la consulta no es GraphQL válido, o contiene varias operaciones y `operationName` no indica cuál ejecutar.
+- **Solución**: Revisar la consulta. `operationName` solo es obligatorio cuando el documento tiene más de una operación.
 
 ### Problema: "credenciales inválidas"
 - **Solución**: Verificar credenciales de admin en BD
