@@ -59,40 +59,27 @@ Hay dos estrategias de retención:
 
 ## Backup diario programado (producción)
 
-El backup al arrancar depende de que la API reciba tráfico: con `min-instances=0`, un día sin visitas no genera backup. Para garantizar uno diario a una hora sin uso existe un Cloud Run Job lanzado por Cloud Scheduler:
+El backup al arrancar depende de que la API reciba tráfico: con `min-instances=0`, un día sin visitas no genera backup. Para garantizar uno diario a una hora sin uso existe un Cloud Run Job lanzado cada noche por un workflow de GitHub Actions:
 
 - **Comando**: `./asam-backend backup` hace un único backup y termina con código distinto de cero si falla. Solo necesita las variables `DB_*` y `BACKUP_*` (no usa secretos JWT ni de correo).
-- **Cloud Run Job** `asam-backend-backup`: lo crea y actualiza el job `Deploy Backup Job` de `cloud-run-deploy.yml` en cada despliegue, con la misma imagen que el servicio. El workflow no lo ejecuta.
-- **Cloud Scheduler** `asam-backend-backup-daily`: se crea una sola vez a mano (no lo gestiona el workflow):
+- **Cloud Run Job** `asam-backend-backup`: lo crea y actualiza el job `Deploy Backup Job` de `cloud-run-deploy.yml` en cada despliegue, con la misma imagen que el servicio. Ese workflow no lo ejecuta.
+- **Disparador**: `.github/workflows/backup.yml` ejecuta el job cada día a las 02:30 UTC con `gcloud run jobs execute --wait`. Si el backup falla, el workflow falla y GitHub avisa por correo. También se puede lanzar a mano desde la pestaña Actions (`Database Backup` → `Run workflow`).
 
-```bash
-PROJECT_ID=$(gcloud config get-value project)
-PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
-
-gcloud scheduler jobs create http asam-backend-backup-daily \
-  --location=europe-west1 \
-  --schedule="30 3 * * *" \
-  --time-zone="Europe/Madrid" \
-  --uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/europe-west1/jobs/asam-backend-backup:run" \
-  --http-method=POST \
-  --oauth-service-account-email="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-```
-
-La cuenta de servicio indicada necesita permiso para ejecutar el job (`roles/run.invoker` sobre el job, o `roles/run.developer`).
+Se usa un cron de GitHub Actions en lugar de Cloud Scheduler porque no requiere habilitar otra API ni permisos nuevos en GCP, reutiliza las credenciales de despliegue y da aviso de fallos sin configurar nada más. Dos límites a tener en cuenta: GitHub puede retrasar unos minutos la ejecución, y desactiva los cron tras 60 días sin actividad en el repositorio (se reactivan desde la pestaña Actions).
 
 Comprobaciones:
 
 ```bash
-gcloud run jobs execute asam-backend-backup --region=europe-west1 --wait   # backup manual
+gh run list --workflow=backup.yml --limit 5
 gcloud run jobs executions list --job=asam-backend-backup --region=europe-west1 --limit=5
-gcloud scheduler jobs describe asam-backend-backup-daily --location=europe-west1
+gcloud storage ls -l gs://mutuaasam-backups/production/ | tail -5
 ```
 
 Con el backup nocturno en marcha, la comprobación al arrancar la API encuentra siempre un backup de menos de 24 h y no hace nada. Sigue activa como red de seguridad por si el job falla.
 
 ## Backup manual
 
-Para lanzar un backup a mano: `./asam-backend backup` en local, o `gcloud run jobs execute asam-backend-backup --region=europe-west1 --wait` en producción.
+Para lanzar un backup a mano: `./asam-backend backup` en local, o el workflow `Database Backup` (`gh workflow run backup.yml`) en producción.
 
 ## Notas sobre Aiven
 

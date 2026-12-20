@@ -223,7 +223,7 @@ jobs:
 
   backup-job:
     name: Deploy Backup Job
-    # Keeps the scheduled backup on the same image as the service. Cloud Scheduler
+    # Keeps the scheduled backup on the same image as the service. backup.yml
     # runs this Cloud Run Job every night (see docs/backups.md): the job is only
     # deployed here, never executed.
     needs: deploy

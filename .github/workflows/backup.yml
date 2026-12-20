@@ -1,0 +1,50 @@
+name: Database Backup
+
+# Runs the Cloud Run Job that takes the daily database backup
+# (./asam-backend backup, deployed by cloud-run-deploy.yml as asam-backend-backup).
+#
+# Why a GitHub schedule and not Cloud Scheduler: it needs no extra GCP API or
+# IAM binding, it reuses the deploy credentials, and a failed backup fails this
+# workflow, so GitHub emails the repository owner. GitHub may start a scheduled
+# run several minutes late; that does not matter for a nightly backup.
+# GitHub disables schedules after 60 days without repository activity: if that
+# happens, re-enable the workflow from the Actions tab. Meanwhile the API still
+# backs up on start when the newest backup is over 24h old.
+
+on:
+  schedule:
+    - cron: '30 2 * * *'  # Every day, 02:30 UTC (03:30 or 04:30 in Spain)
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  REGION: europe-west1
+  BACKUP_JOB_NAME: asam-backend-backup
+
+concurrency:
+  group: database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Run Backup Job
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093  # v3.0.0
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db  # v3.0.1
+
+      - name: Execute backup job
+        run: |
+          # --wait makes the step fail when the execution fails, which is what
+          # turns a failed backup into a failed workflow run.
+          gcloud run jobs execute "$BACKUP_JOB_NAME" \
+            --region="$REGION" \
+            --wait
