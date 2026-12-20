@@ -39,7 +39,6 @@ import (
 	"github.com/javicabdev/asam-backend/pkg/constants"
 	"github.com/javicabdev/asam-backend/pkg/logger"
 	"github.com/javicabdev/asam-backend/pkg/logger/audit"
-	"github.com/javicabdev/asam-backend/pkg/metrics"
 	"github.com/javicabdev/asam-backend/pkg/monitoring"
 )
 
@@ -319,81 +318,6 @@ type responseWriter struct {
 func (rw *responseWriter) WriteHeader(code int) {
 	rw.statusCode = code
 	rw.ResponseWriter.WriteHeader(code)
-}
-
-// updateBusinessMetrics retrieves and updates various business-related metrics.
-func updateBusinessMetrics(ctx context.Context, memberService input.MemberService, paymentService input.PaymentService, cashFlowService input.CashFlowService) error {
-	// Update member metrics
-	members, _, err := memberService.ListMembers(ctx, input.MemberFilters{})
-	if err != nil {
-		return fmt.Errorf("error getting members metrics: %w", err)
-	}
-
-	var active, inactive, individualActive, familyActive int
-	for _, m := range members {
-		if m.State == models.EstadoActivo {
-			active++
-			if m.MembershipType == models.TipoMembresiaPIndividual {
-				individualActive++
-			} else {
-				familyActive++
-			}
-		} else {
-			inactive++
-		}
-	}
-	metrics.UpdateMemberMetrics(active, inactive, individualActive, familyActive)
-
-	// Update defaulter metrics
-	defaulters, err := paymentService.GetDefaulters(ctx)
-	if err != nil {
-		return fmt.Errorf("error getting defaulters metrics: %w", err)
-	}
-
-	defaultersByDays := make(map[int]int)
-	for _, d := range defaulters {
-		days := d.DefaultDays
-		bucket := (days / 30) * 30 // Group by 30-day buckets
-		if bucket > 90 {
-			bucket = 90 // Cap at 90+ days
-		}
-		defaultersByDays[bucket]++
-	}
-	for days, count := range defaultersByDays {
-		metrics.UpdateDefaulterMetrics(days, count)
-	}
-
-	// Update cash flow metrics
-	balance, err := cashFlowService.GetCurrentBalance(ctx)
-	if err != nil {
-		return fmt.Errorf("error getting cash flow metrics: %w", err)
-	}
-	metrics.UpdateCashFlowMetrics(balance.CurrentBalance, balance.TotalIncome, balance.TotalExpenses)
-	return nil
-}
-
-// updateMetricsPeriodically runs a ticker to periodically update business metrics.
-func updateMetricsPeriodically(ctx context.Context, log logger.Logger, deps *appDependencies) {
-	ticker := time.NewTicker(1 * time.Minute) // Period for metrics update
-	defer ticker.Stop()
-
-	// Perform an initial update immediately
-	if err := updateBusinessMetrics(ctx, deps.memberService, deps.paymentService, deps.cashFlowService); err != nil {
-		log.Error("Error updating business metrics on initial run", zap.Error(err))
-	}
-
-	for {
-		select {
-		case <-ctx.Done(): // Context cancelled, stop the ticker
-			log.Info("Stopping periodic metrics updater due to context cancellation.")
-			return
-		case <-ticker.C: // Triggered by the ticker
-			log.Info("Updating business metrics...")
-			if err := updateBusinessMetrics(ctx, deps.memberService, deps.paymentService, deps.cashFlowService); err != nil {
-				log.Error("Error updating business metrics", zap.Error(err))
-			}
-		}
-	}
 }
 
 // setupConfigurationAndLogger initializes logging and loads application configuration.
@@ -1010,9 +934,6 @@ func performInitialization(ctx context.Context, state *appState, cfg *config.Con
 
 	// Initialize all components
 	setupApplicationComponents(ctx, state, cfg, database, appLogger, auditLogger, initStart)
-
-	// Start periodic metrics updates
-	go updateMetricsPeriodically(ctx, appLogger, state.deps)
 
 	// Signal initialization complete
 	initComplete <- true
