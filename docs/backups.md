@@ -143,16 +143,22 @@ Restaura siempre en una base de datos **nueva y vacía**, nunca encima de la act
 
 1. Prueba antes el backup en local con los pasos anteriores.
 2. Crea una base de datos vacía en Aiven.
-3. Restaura en ella con el mismo usuario que usa la API (secreto `db-user`), para que sea el propietario de las tablas. `pg_restore` pedirá la contraseña:
+3. Restaura en ella con el mismo usuario que usa la API (secreto `db-user`), para que sea el propietario de las tablas. Aiven solo acepta conexiones cifradas, igual que la API (`DB_SSL_MODE=require`). `pg_restore` pedirá la contraseña:
 
    ```bash
-   pg_restore -h <host> -p <puerto> -U <usuario> -d <base-nueva> \
+   PGSSLMODE=require pg_restore -h <host> -p <puerto> -U <usuario> -d <base-nueva> \
      --no-owner --no-acl --exit-on-error "$RESTORE_DIR/backup.dump"
    ```
 
+   El dump crea las extensiones `uuid-ossp` y `pgcrypto`. La prueba en local se hace como superusuario y el usuario de Aiven no lo es, así que este es el punto donde la restauración real puede comportarse distinto. Si `pg_restore` se detiene en una sentencia sobre una extensión, no sigas sobre esa base a medias: bórrala, créala de nuevo y repite sin `--exit-on-error`, revisando uno a uno los errores que muestre.
+
 4. Comprueba los datos con las consultas del paso 4 anterior.
-5. Añade una versión nueva al secreto `db-name` con el nombre de la base nueva (y a `db-host`, `db-port`, `db-user` y `db-password` si también cambian).
-6. Vuelve a desplegar la versión que estaba en producción con `cloud-run-deploy.yml`, para que las instancias lean los secretos nuevos.
+5. Añade una versión nueva al secreto `db-name` de Secret Manager con el nombre de la base nueva (y a `db-host`, `db-port`, `db-user` y `db-password` si también cambian). El servicio y el job de backup leen la versión `latest` de esos secretos al arrancar cada instancia: desde este momento, cualquier instancia nueva usa ya la base restaurada, mientras que las que estén en marcha siguen en la antigua. Haz el paso siguiente a continuación, sin esperar.
+6. Vuelve a desplegar la versión que estaba en producción, para que todas las instancias pasen a la base nueva. Sin migraciones: el dump ya incluye el esquema y la tabla `schema_migrations`.
+
+   ```bash
+   gh workflow run cloud-run-deploy.yml -f image_tag=<versión> -f run_migrations=false
+   ```
 7. Comprueba que `/health` devuelve `database: healthy` y que los datos son los esperados en la aplicación.
 
 Lo escrito en la base de datos después del backup se pierde.
