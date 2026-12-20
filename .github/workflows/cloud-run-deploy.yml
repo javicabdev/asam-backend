@@ -107,6 +107,10 @@ jobs:
           echo "Deploying: $GCR_IMAGE"
           echo "Using label tag: $LABEL_TAG"
 
+          # --startup-probe: the server listens before the database is connected, so
+          # the default TCP probe would send traffic to an instance that cannot
+          # serve it. /health/ready answers 200 only once the database answers a
+          # ping. 48 × 5s gives a cold start 240s before the instance is replaced.
           # DB_MAX_OPEN_CONNS: the Aiven free plan allows 20 connections in total.
           # --max-instances × DB_MAX_OPEN_CONNS (2 × 6 = 12) must leave headroom for
           # migrations, backups and the Aiven console. Revisit both if either changes.
@@ -154,6 +158,7 @@ jobs:
             --min-instances=0 \
             --max-instances=2 \
             --timeout=60s \
+            --startup-probe="httpGet.path=/health/ready,periodSeconds=5,timeoutSeconds=3,failureThreshold=48" \
             --labels="managed-by=github-actions,image-tag=${LABEL_TAG},deployed-at=$(date -u +%Y%m%d-%H%M%S)" \
             --quiet
 
@@ -173,7 +178,7 @@ jobs:
           HEALTHY=false
 
           for i in $(seq 1 $MAX_ATTEMPTS); do
-            if curl -f -s "${{ steps.service.outputs.url }}/health/live" > /dev/null; then
+            if curl -f -s "${{ steps.service.outputs.url }}/health/ready" > /dev/null; then
               echo "✅ Health check passed on attempt $i"
               HEALTHY=true
               break
@@ -190,7 +195,7 @@ jobs:
           # Printed the status above for diagnosis; now fail the job so a deploy
           # whose service never answers isn't reported green (and migrate is skipped).
           if [[ "$HEALTHY" != "true" ]]; then
-            echo "::error::Service did not pass /health/live after $MAX_ATTEMPTS attempts"
+            echo "::error::Service did not pass /health/ready after $MAX_ATTEMPTS attempts"
             exit 1
           fi
 
