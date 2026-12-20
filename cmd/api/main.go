@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -816,12 +818,33 @@ func registerRoutes(mux *http.ServeMux, cfg *config.Config, state *appState) {
 	mux.Handle("/health/ready", healthReadyHandler(state.readinessPinger))
 	mux.Handle("/health", healthHandler(cfg, state))
 
-	// Prometheus metrics endpoint (always available)
-	mux.Handle("/metrics", promhttp.Handler())
+	// Prometheus metrics endpoint: bearer token required, disabled when no token is set
+	mux.Handle("/metrics", metricsHandler(cfg.MetricsToken, promhttp.Handler()))
 
 	// GraphQL endpoints with dynamic handlers
 	mux.Handle("/playground", playgroundHandler(state))
 	mux.Handle("/graphql", dynamicGraphQLHandler(state))
+}
+
+// metricsHandler protects the metrics endpoint with a bearer token.
+// The service is publicly reachable, so without a configured token the
+// endpoint answers 404 instead of serving metrics to anyone.
+func metricsHandler(token string, next http.Handler) http.Handler {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return http.NotFoundHandler()
+	}
+	want := []byte("Bearer " + token)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := []byte(r.Header.Get("Authorization"))
+		if subtle.ConstantTimeCompare(got, want) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="metrics"`)
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // rootHandler returns the root endpoint handler

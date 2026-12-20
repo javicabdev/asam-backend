@@ -56,7 +56,7 @@ La API está diseñada siguiendo el patrón GraphQL, lo que permite a los client
 
 - **API GraphQL**: `/graphql`
 - **Playground (solo desarrollo)**: `/playground`
-- **Métricas de Prometheus**: `/metrics`
+- **Métricas de Prometheus**: `/metrics` (requiere `Authorization: Bearer <METRICS_TOKEN>`; sin token configurado responde 404)
 - **Health Check**: `/health`, `/health/live`, `/health/ready`
 
 ## Autenticación y Seguridad

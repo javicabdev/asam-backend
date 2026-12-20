@@ -62,6 +62,8 @@ type Config struct {
 	MemProfileDir         string        `env:"MEM_PROFILE_DIR,default=logs/memory-profiles"`
 	MemAlertThreshold     uint64        `env:"MEM_ALERT_THRESHOLD,default=200"`    // MB
 	MemCriticalThreshold  uint64        `env:"MEM_CRITICAL_THRESHOLD,default=500"` // MB
+	// MetricsToken is the bearer token required by /metrics. Empty disables the endpoint.
+	MetricsToken string `env:"METRICS_TOKEN"`
 
 	// Configuración de GraphQL
 	GQLComplexityLimit     int `env:"GQL_COMPLEXITY_LIMIT,default=1000"`
