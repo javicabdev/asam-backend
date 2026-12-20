@@ -15,7 +15,6 @@ import (
 	"github.com/javicabdev/asam-backend/pkg/errors"
 	"github.com/javicabdev/asam-backend/pkg/logger"
 	"github.com/javicabdev/asam-backend/pkg/logger/audit"
-	"github.com/javicabdev/asam-backend/pkg/metrics"
 )
 
 type memberService struct {
@@ -79,7 +78,6 @@ func (s *memberService) CreateMember(ctx context.Context, member *models.Member)
 	// PHASE 3: Post-transaction operations
 	// ========================================
 
-	s.updateMetrics(member)
 	s.logSuccess(ctx, member)
 
 	return nil
@@ -209,10 +207,6 @@ func (s *memberService) DeactivateMember(ctx context.Context, id uint, fechaBaja
 		return errors.NotFound("member", nil)
 	}
 
-	// Guardar estado anterior para métricas
-	previousStatus := member.State
-	previousType := member.MembershipType
-
 	// Verificar que no esté ya inactivo
 	if member.State == models.EstadoInactivo {
 		s.appLogger.Warn("Member already inactive", zap.Uint("id", id))
@@ -291,17 +285,6 @@ func (s *memberService) DeactivateMember(ctx context.Context, id uint, fechaBaja
 	s.appLogger.Info("Member deactivated successfully",
 		zap.String("numero_socio", member.MembershipNumber),
 		zap.Uint("member_id", member.ID))
-
-	// Actualizar métricas
-	metrics.MembersByStatus.WithLabelValues(
-		previousStatus,
-		previousType,
-	).Dec()
-
-	metrics.MembersByStatus.WithLabelValues(
-		member.State,
-		member.MembershipType,
-	).Inc()
 
 	return nil
 }
@@ -494,14 +477,6 @@ func (s *memberService) rollbackTransaction(tx output.Transaction, membershipNum
 			zap.String("numero_socio", membershipNumber),
 			zap.Error(rbErr))
 	}
-}
-
-// updateMetrics actualiza las métricas de miembros
-func (s *memberService) updateMetrics(member *models.Member) {
-	metrics.MembersByStatus.WithLabelValues(
-		member.State,
-		member.MembershipType,
-	).Inc()
 }
 
 // logSuccess registra el éxito de la creación del miembro

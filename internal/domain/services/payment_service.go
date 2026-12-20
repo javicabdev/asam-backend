@@ -10,7 +10,6 @@ import (
 	"github.com/javicabdev/asam-backend/internal/ports/input"
 	"github.com/javicabdev/asam-backend/internal/ports/output"
 	"github.com/javicabdev/asam-backend/pkg/errors"
-	"github.com/javicabdev/asam-backend/pkg/metrics"
 )
 
 // Amounts proposed for the very first annual fee (2026 values).
@@ -84,12 +83,6 @@ func (s *paymentService) RegisterPayment(ctx context.Context, payment *models.Pa
 	// Crear el payment
 	if err := s.paymentRepo.Create(ctx, payment); err != nil {
 		return errors.DB(err, "error creando pago")
-	}
-
-	// Registrar métricas del pago
-	if err := s.recordPaymentMetrics(ctx, payment); err != nil {
-		// Registrar el error sin interrumpir el flujo principal
-		log.Printf("Error registrando métricas de pago: %v", err)
 	}
 
 	return nil
@@ -180,63 +173,6 @@ func (s *paymentService) processMembershipFee(ctx context.Context, payment *mode
 	// No necesitamos actualizar nada en membership_fee
 	// El estado del pago individual ya está en payment.Status
 	return nil
-}
-
-// recordPaymentMetrics registra métricas relacionadas con el pago
-func (s *paymentService) recordPaymentMetrics(ctx context.Context, payment *models.Payment) error {
-	// Registrar métricas del pago
-	metrics.PaymentMetrics.WithLabelValues(
-		paymentTypeToString(payment.MembershipFeeID != nil),
-		string(payment.Status),
-	).Set(payment.Amount)
-
-	// Verificar si el pago de cuota está atrasado
-	if payment.MembershipFeeID != nil {
-		return s.recordLatencyMetrics(ctx, payment)
-	}
-
-	return nil
-}
-
-// recordLatencyMetrics registra métricas de latencia para pagos de cuotas
-func (s *paymentService) recordLatencyMetrics(ctx context.Context, payment *models.Payment) error {
-	fee, err := s.membershipFeeRepo.FindByID(ctx, *payment.MembershipFeeID)
-	if err != nil {
-		return err // Error silencioso para métricas, no afecta el flujo principal
-	}
-
-	if fee != nil && payment.PaymentDate != nil && fee.DueDate.Before(*payment.PaymentDate) {
-		// Obtener el miembro para las métricas
-		member, err := s.memberRepo.GetByID(ctx, payment.MemberID)
-		if err != nil {
-			return err // Error silencioso para métricas
-		}
-
-		daysLate := payment.PaymentDate.Sub(fee.DueDate).Hours() / 24
-		metrics.PaymentLatency.WithLabelValues(
-			s.memberTypeToString(member),
-		).Observe(daysLate)
-	}
-
-	return nil
-}
-
-// Funciones auxiliares para las métricas
-func paymentTypeToString(isMembershipFee bool) string {
-	if isMembershipFee {
-		return "cuota"
-	}
-	return "otros"
-}
-
-// Función auxiliar para obtener el tipo de membresía
-// Versión optimizada que evita una segunda llamada a la base de datos
-func (s *paymentService) memberTypeToString(member *models.Member) string {
-	if member == nil {
-		// Si no encontramos el miembro, retornamos un valor por defecto
-		return models.TipoMembresiaPIndividual
-	}
-	return member.MembershipType
 }
 
 func (s *paymentService) CancelPayment(ctx context.Context, paymentID uint, reason string) error {
