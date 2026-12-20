@@ -889,7 +889,7 @@ func registerRoutes(mux *http.ServeMux, cfg *config.Config, state *appState) {
 
 	// Health endpoints
 	mux.Handle("/health/live", http.HandlerFunc(healthLiveHandler))
-	mux.Handle("/health/ready", healthReadyHandler(state))
+	mux.Handle("/health/ready", healthReadyHandler(state.readinessPinger))
 	mux.Handle("/health", healthHandler(cfg, state))
 
 	// Prometheus metrics endpoint (always available)
@@ -919,20 +919,50 @@ func healthLiveHandler(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("OK"))
 }
 
-// healthReadyHandler returns the readiness check handler
-func healthReadyHandler(state *appState) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		state.mu.RLock()
-		isReady := state.isReady
-		state.mu.RUnlock()
+// readinessPingTimeout bounds the database ping of a readiness check. It must
+// stay below the startup probe's timeoutSeconds in cloud-run-deploy.yml.
+const readinessPingTimeout = 2 * time.Second
 
-		if isReady {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("Ready"))
-		} else {
+// errNotInitialized reports that the asynchronous initialization has not finished.
+var errNotInitialized = errors.New("service initialization not finished")
+
+// dbPinger is the part of *sql.DB a readiness check needs.
+type dbPinger interface {
+	PingContext(ctx context.Context) error
+}
+
+// readinessPinger returns the database to ping once initialization has finished.
+func (s *appState) readinessPinger() (dbPinger, error) {
+	s.mu.RLock()
+	isReady := s.isReady
+	database := s.database
+	s.mu.RUnlock()
+
+	if !isReady || database == nil {
+		return nil, errNotInitialized
+	}
+	return database.DB()
+}
+
+// healthReadyHandler returns the readiness check handler. Cloud Run uses it as
+// the startup probe, so it only answers 200 when the database answers a ping.
+func healthReadyHandler(pingerSource func() (dbPinger, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		pinger, err := pingerSource()
+		if err == nil {
+			ctx, cancel := context.WithTimeout(r.Context(), readinessPingTimeout)
+			defer cancel()
+			err = pinger.PingContext(ctx)
+		}
+
+		if err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("Database not ready"))
+			return
 		}
+
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("Ready"))
 	}
 }
 
