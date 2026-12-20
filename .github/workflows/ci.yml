@@ -60,6 +60,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # Checkout first: upload-artifact skips hidden files, so the workspace
+      # artifact alone has no .golangci.yml and golangci-lint would silently
+      # fall back to its default linters. That let a goconst finding through
+      # CI and broke the v1.12.2 release, whose job does a full checkout.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
       - name: Download workspace artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -71,6 +78,9 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
+
+      - name: Check the linter configuration is present
+        run: test -f .golangci.yml
 
       - name: Install and run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9

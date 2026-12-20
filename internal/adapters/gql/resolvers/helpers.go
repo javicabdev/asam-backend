@@ -14,6 +14,10 @@ import (
 const (
 	fieldAmount = "amount"
 	fieldStatus = "status"
+
+	// fieldNumeroSocio is the sort field for the member number, shared by
+	// members and families.
+	fieldNumeroSocio = "numero_socio"
 )
 
 // paymentSortFieldMap mapea los nombres de campo del frontend a las columnas de BD
@@ -30,7 +34,7 @@ var paymentSortFieldMap = map[string]string{
 // memberSortColumns maps the sort fields a client may send for members to
 // their database columns.
 var memberSortColumns = map[string]string{
-	"numero_socio":   "membership_number",
+	fieldNumeroSocio: "membership_number",
 	"nombre":         "name",
 	"apellidos":      "surnames",
 	"tipo_membresia": "membership_type",
@@ -41,7 +45,7 @@ var memberSortColumns = map[string]string{
 // familySortColumns maps the sort fields a client may send for families to
 // their database columns.
 var familySortColumns = map[string]string{
-	"numero_socio":     "numero_socio",
+	fieldNumeroSocio:   fieldNumeroSocio,
 	"esposo_nombre":    "esposo_nombre",
 	"esposo_apellidos": "esposo_apellidos",
 	"esposa_nombre":    "esposa_nombre",
