@@ -27,6 +27,45 @@ var paymentSortFieldMap = map[string]string{
 	fieldStatus:         "payments.status",
 }
 
+// memberSortColumns maps the sort fields a client may send for members to
+// their database columns.
+var memberSortColumns = map[string]string{
+	"numero_socio":   "membership_number",
+	"nombre":         "name",
+	"apellidos":      "surnames",
+	"tipo_membresia": "membership_type",
+	"estado":         "state",
+	"fecha_alta":     "registration_date",
+}
+
+// familySortColumns maps the sort fields a client may send for families to
+// their database columns.
+var familySortColumns = map[string]string{
+	"numero_socio":     "numero_socio",
+	"esposo_nombre":    "esposo_nombre",
+	"esposo_apellidos": "esposo_apellidos",
+	"esposa_nombre":    "esposa_nombre",
+	"esposa_apellidos": "esposa_apellidos",
+}
+
+// orderByClause builds an ORDER BY clause from a client sort input. The field
+// is free text in the schema, so it is only ever used as a key into columns:
+// nothing the client sends reaches the SQL. An unknown field means no explicit
+// order.
+func orderByClause(columns map[string]string, sort *model.SortInput) string {
+	if sort == nil {
+		return ""
+	}
+	column, ok := columns[strings.ToLower(sort.Field)]
+	if !ok {
+		return ""
+	}
+	if sort.Direction == model.SortDirectionDesc {
+		return column + " DESC"
+	}
+	return column + " ASC"
+}
+
 // parseID convierte un ID de string a uint
 func parseID(id string) (uint, error) {
 	parsed, err := strconv.ParseUint(id, 10, 64)
@@ -89,9 +128,7 @@ func (r *queryResolver) mapMemberFilterToDomain(filter *model.MemberFilter) inpu
 			searchTerm = filter.SearchTerm
 		}
 		// Extract sort
-		if filter.Sort != nil {
-			orderBy = fmt.Sprintf("%s %s", filter.Sort.Field, filter.Sort.Direction)
-		}
+		orderBy = orderByClause(memberSortColumns, filter.Sort)
 	}
 
 	return input.MemberFilters{
