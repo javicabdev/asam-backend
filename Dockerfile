@@ -46,7 +46,7 @@ RUN go build -ldflags "-s -w -X main.Version=${VERSION} -X main.Commit=${COMMIT}
 # Stable Alpine, not edge (the development branch): 3.24 ships postgresql17-client
 # (17.11), which pg_dump needs to back up the PostgreSQL 17 server. If a future
 # Alpine drops postgresql17, the CI Docker Build fails on the apk add below.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # Argumentos para metadatos
 ARG VERSION=unknown
